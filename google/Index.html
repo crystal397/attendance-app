@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* 레이아웃: 상단 고정(월 + 가로 날짜 띠) → 팀별 카드 안에 사람마다 P·M·W 토글, 하단 고정 탭바 */
+:root {
+  --bg: #F2F5F7; --surface: #FFFFFF; --ink: #14212A; --muted: #5B6972; --line: #DAE1E6;
+  --accent: #1C5871; --accent-soft: #E1ECF1; --on-accent: #FFFFFF;
+  --p: #2B6CAF; --m: #2A8464; --w: #B0701A; --on-chip: #FFFFFF;
+  --pos: #2C7A4B; --neg: #BE3E2A; --neg-soft: #FBE8E4; --off: #A3ADB5;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E1518; --surface: #162026; --ink: #E4ECF0; --muted: #91A2AC; --line: #26353D;
+    --accent: #6DB1CD; --accent-soft: #1A3340; --on-accent: #0E1518;
+    --p: #73A9E4; --m: #5EC29B; --w: #E0AE5E; --on-chip: #0E1518;
+    --pos: #6CCB8E; --neg: #F07B67; --neg-soft: #3A1F1A; --off: #56656E;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+
+.wrap { max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 112px; }
+
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-block: 12px 4px; border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mark { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 2px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 17px; transform: rotate(-4deg); }
+.brand h1 { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.rolebtn { border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.month { display: flex; align-items: center; gap: 2px; flex: none; }
+.month span { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 6.5em; text-align: center; }
+.iconbtn { width: 40px; height: 40px; border-radius: 10px; border: 0; background: transparent; font-size: 22px; line-height: 1; color: var(--muted); }
+.iconbtn:active { background: var(--accent-soft); }
+
+.days { display: flex; gap: 4px; overflow-x: auto; padding-block: 10px 6px; scrollbar-width: none; }
+.days::-webkit-scrollbar { display: none; }
+.day { flex: 0 0 44px; height: 60px; border-radius: 12px; border: 1px solid transparent; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; }
+.day .wd { font-size: 11px; color: var(--muted); }
+.day .dn { font-family: var(--mono); font-weight: 600; font-size: 17px; font-variant-numeric: tabular-nums; }
+.day .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0; }
+.day.has .dot { opacity: 1; }
+.day.wed .wd { color: var(--w); font-weight: 600; }
+.day.off .dn, .day.off .wd { color: var(--off); }
+.day.hol .dn { text-decoration: line-through; }
+.day.future { opacity: .55; }
+.day.today { border-color: var(--accent); }
+.day.sel { background: var(--accent); border-color: var(--accent); opacity: 1; }
+.day.sel .dn, .day.sel .wd { color: var(--on-accent); }
+.day.sel .dot { background: var(--on-accent); }
+
+.notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.notice.warn { background: var(--neg-soft); }
+
+main { padding-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.sub { color: var(--muted); font-size: 13px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+h2 { font-size: 20px; font-weight: 700; }
+
+.dayhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.ghost { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+.team { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.teamhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 0 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.teamhead h3 { font-size: 16px; }
+.tally { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; display: flex; gap: 10px; }
+.person { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.person:last-child { border-bottom: 0; }
+.who { min-width: 0; }
+.who .nm { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.who .dp { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.toggles { display: flex; gap: 6px; flex: none; }
+.tg { --c: var(--accent); width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); font-family: var(--mono); font-weight: 600; font-size: 16px; color: var(--muted); transition: background .12s, border-color .12s, color .12s; }
+.tg.P { --c: var(--p); } .tg.M { --c: var(--m); } .tg.W { --c: var(--w); }
+.tg[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: var(--on-chip); }
+.tg:disabled { cursor: default; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .tg { transition: none; } }
+
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 14px; padding: 22px 18px; color: var(--muted); text-align: center; }
+.empty strong { display: block; color: var(--ink); margin-bottom: 4px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.legend b { font-family: var(--mono); }
+.legend .P { color: var(--p); } .legend .M { color: var(--m); } .legend .W { color: var(--w); }
+
+.score { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.score.first { border-color: var(--accent); }
+.srow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+.rank { font-family: var(--mono); font-weight: 600; font-size: 13px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.score.first .rank { background: var(--accent); color: var(--on-accent); }
+.sname { min-width: 0; }
+.sname h3 { font-size: 17px; }
+.final { font-family: var(--mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.calc { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.calc span { padding: 3px 9px; border-radius: 8px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.calc .neg { background: var(--neg-soft); color: var(--neg); font-weight: 600; }
+.score details summary { font-size: 13px; color: var(--accent); cursor: pointer; }
+.tablewrap { overflow-x: auto; margin-top: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+td.pos { color: var(--pos); } td.neg { color: var(--neg); }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.panel h3 { font-size: 15px; }
+.howto { font-size: 14px; }
+.howto summary { font-weight: 600; cursor: pointer; }
+.howto ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.formula { font-family: var(--mono); font-size: 13px; background: var(--bg); border-radius: 8px; padding: 10px; overflow-x: auto; white-space: pre; }
+
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+input, select, textarea { height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); padding: 0 12px; font-size: 16px; width: 100%; min-width: 0; }
+textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var(--mono); font-size: 14px; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.actions.left { justify-content: flex-start; }
+.btn { height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.secondary { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.btn:disabled { opacity: .5; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.filebtn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 15px; color: var(--on-accent); }
+
+.rteam { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.rrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rrow:last-child { border-bottom: 0; }
+.rbtns { display: flex; gap: 6px; flex: none; align-items: center; }
+.small { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
+.small.danger { color: var(--neg); border-color: var(--neg); }
+.small.armed { background: var(--neg); color: var(--on-chip); border-color: var(--neg); }
+.pin { font-family: var(--mono); font-weight: 600; font-size: 16px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.pin.none { color: var(--muted); font-family: var(--font); font-weight: 400; font-size: 13px; letter-spacing: 0; }
+
+.preview { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.preview ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.preview .warnlist { color: var(--neg); font-size: 13px; }
+.preview .names { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+/* 추첨 */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.stat .t { font-size: 12px; color: var(--muted); }
+.stat .v { font-family: var(--mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.tickets { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.trow { display: grid; grid-template-columns: minmax(0, 7em) 1fr auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.trow:last-child { border-bottom: 0; }
+.trow .tn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .tn small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.trow .barwrap { min-width: 0; height: 8px; border-radius: 4px; background: var(--bg); }
+.trow .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+.trow .tc { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.drawctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.drawctl label.num { width: 7em; }
+.drawctl .chk { flex-direction: row; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); min-height: 44px; }
+.drawctl .chk input { width: 20px; height: 20px; }
+.winner { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); font-size: 18px; font-weight: 700; animation: pop .35s ease-out; }
+.winner .no { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); min-width: 3.5em; }
+.winner small { font-weight: 400; font-size: 13px; color: var(--muted); }
+@keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .winner { animation: none; } }
+
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabbar button { height: 58px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar button[aria-current="page"] { color: var(--accent); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 7; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 32px); }
+
+@media (max-width: 380px) {
+  .tg { width: 40px; height: 40px; }
+  .fields.three { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="bar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">출</div>
+        <div><h1>우리 출석부</h1><button type="button" class="rolebtn" id="roleBtn">보기 전용 · PIN 넣기</button></div>
+      </div>
+      <div class="month">
+        <button id="prevM" class="iconbtn" aria-label="이전 달">‹</button>
+        <span id="monthLabel"></span>
+        <button id="nextM" class="iconbtn" aria-label="다음 달">›</button>
+      </div>
+    </div>
+    <div class="days" id="days" aria-label="날짜 선택"></div>
+  </header>
+
+  <div id="notice" class="notice" hidden><span id="noticeText"></span><button type="button" class="small" id="retryBtn" hidden>다시 불러오기</button></div>
+
+  <main>
+    <div id="pinPanel" class="panel" hidden>
+      <form id="pinForm" class="stack">
+        <h3>PIN 넣기</h3>
+        <p class="sub">팀장은 자기 팀 PIN, 관리자는 관리자 PIN을 넣으세요. PIN은 이 폰에만 기억돼요.</p>
+        <label for="pinInput">PIN<input id="pinInput" type="password" inputmode="numeric" autocomplete="off"></label>
+        <div class="actions">
+          <button type="button" class="btn secondary" id="pinClose">닫기</button>
+          <button type="submit" class="btn" id="pinSubmit">확인</button>
+        </div>
+      </form>
+      <div id="pinInfo" class="stack" hidden>
+        <h3 id="pinWho"></h3>
+        <div class="actions">
+          <button type="button" class="btn secondary" id="pinClose2">닫기</button>
+          <button type="button" class="btn secondary" id="logoutBtn">PIN 지우기</button>
+        </div>
+      </div>
+    </div>
+
+    <section id="view-check">
+      <div class="dayhead">
+        <div><h2 id="dayTitle"></h2><p id="daySub" class="sub"></p></div>
+        <button id="holidayBtn" class="ghost" type="button" hidden></button>
+      </div>
+      <div class="chips" id="teamChips"></div>
+      <div id="checkList" class="stack"></div>
+      <p class="legend">
+        <span><b class="P">P</b> 개인 오전모임</span>
+        <span><b class="M">M</b> 온/오프 오전모임</span>
+        <span><b class="W">W</b> 수요일 저녁모임</span>
+        <span>P와 M은 하루에 하나만</span>
+      </p>
+    </section>
+
+    <section id="view-score" hidden>
+      <div><h2>팀 점수</h2><p class="sub" id="scoreSub"></p></div>
+      <div id="scoreList" class="stack"></div>
+      <details class="panel howto">
+        <summary>점수 계산 방식</summary>
+        <ol>
+          <li><b>A미션</b>: 평일마다 P 또는 M 중 하나를 합니다(하루에 하나만). 팀원이 하면 하루 <span id="hAm"></span>점, 팀장이 그날 둘 다 안 하면 하루 <span id="hAl"></span>점, 팀장이 하면 0점.</li>
+          <li><b>B미션</b>: 수요일의 W. 팀장·팀원 모두 1회당 <span id="hB"></span>점.</li>
+          <li>팀원 가산점과 B미션 점수를 더한 뒤 팀 인원으로 나누고 기준 인원(전체 인원 ÷ 팀 수)을 곱해서 인원 차이를 맞춥니다.</li>
+          <li>팀장 감점은 팀마다 1명 몫이라 보정하지 않고 그대로 더합니다.</li>
+          <li>주말과 휴일, 아직 오지 않은 날은 계산에서 뺍니다.</li>
+        </ol>
+        <div class="formula">최종 = (가산점 합 ÷ 팀 인원 × 기준 인원) + 팀장 감점</div>
+      </details>
+      <form id="pointsForm" class="panel" hidden>
+        <h3>배점 바꾸기 (관리자)</h3>
+        <div class="fields three">
+          <label for="ptAm">팀원 A미션 (하루)<input id="ptAm" type="number" step="0.5" inputmode="decimal"></label>
+          <label for="ptAl">팀장 A미션 빠짐 (하루)<input id="ptAl" type="number" step="0.5" inputmode="decimal"></label>
+          <label for="ptB">B미션 1회<input id="ptB" type="number" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="fields">
+          <label for="ptStart">점수 시작일 (이 날짜 전은 빼고 계산)<input id="ptStart" type="date"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">배점 저장</button></div>
+      </form>
+    </section>
+
+    <section id="view-draw" hidden>
+      <div><h2>응모권 추첨</h2><p class="sub" id="drawSub"></p></div>
+      <div class="cards">
+        <div class="stat"><div class="t">참가자</div><div class="v" id="drawPeople">0</div></div>
+        <div class="stat"><div class="t">전체 응모권</div><div class="v" id="drawTotal">0</div></div>
+      </div>
+      <form id="drawForm" class="panel" hidden>
+        <div class="drawctl">
+          <label for="drawN" class="num">당첨자 수<input id="drawN" type="number" min="1" step="1" value="3" inputmode="numeric"></label>
+          <label for="drawDup" class="chk"><input id="drawDup" type="checkbox"> 한 사람이 여러 번 당첨 가능</label>
+        </div>
+        <div class="actions left">
+          <button class="btn" type="submit" id="drawBtn">추첨하기</button>
+          <button class="btn secondary" type="button" id="drawCopy" hidden>결과 복사</button>
+        </div>
+        <div id="drawResult" class="stack"></div>
+      </form>
+      <div id="ticketList"></div>
+    </section>
+
+    <section id="view-roster" hidden>
+      <div><h2>명단</h2><p class="sub" id="rosterSub"></p></div>
+
+      <div id="pinBox" class="panel" hidden>
+        <h3>팀 PIN</h3>
+        <p class="sub">팀장에게 이 앱 링크와 자기 팀 PIN을 알려주세요. PIN을 새로 만들면 예전 PIN은 바로 못 써요.</p>
+        <div id="pinList"></div>
+        <div class="actions"><button type="button" class="btn" id="makePinsBtn">PIN 없는 팀에 만들기</button></div>
+      </div>
+
+      <div id="excelBox" class="panel">
+        <h3>엑셀로 주고받기</h3>
+        <p class="sub" id="excelHelp"></p>
+        <div class="actions left">
+          <button class="btn secondary" type="button" id="tplBtn">양식 받기</button>
+          <label class="btn filebtn" for="xlsxFile" id="uploadLabel">엑셀 올리기</label>
+          <input id="xlsxFile" class="sr-only" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+        </div>
+        <div id="importPreview" class="preview" hidden></div>
+      </div>
+
+      <form id="memberForm" class="panel" hidden>
+        <h3 id="memberFormTitle">사람 추가</h3>
+        <div class="fields">
+          <label for="fTeam">팀<input id="fTeam" list="teamOptions" autocomplete="off" required></label>
+          <label for="fDept">부서<input id="fDept" list="deptOptions" autocomplete="off"></label>
+          <label for="fName">이름<input id="fName" autocomplete="off" required></label>
+          <label for="fRole">역할<select id="fRole"><option value="member">팀원</option><option value="leader">팀장</option></select></label>
+        </div>
+        <datalist id="teamOptions"></datalist>
+        <datalist id="deptOptions"></datalist>
+        <div class="actions">
+          <button class="btn secondary" type="button" id="cancelEdit" hidden>취소</button>
+          <button class="btn" type="submit" id="memberSubmit">추가</button>
+        </div>
+      </form>
+
+      <details id="bulkBox" class="panel" hidden>
+        <summary><b>여러 명 한 번에 추가</b></summary>
+        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할</b> 순서로 적고, 역할은 팀장 또는 팀원으로 씁니다.</p>
+        <label for="bulkText">명단<textarea id="bulkText" placeholder="1팀, 영업부, 홍길동, 팀장&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
+        <div class="actions"><button class="btn" type="button" id="bulkAdd">한 번에 추가</button></div>
+      </details>
+
+      <div id="rosterList" class="stack"></div>
+    </section>
+  </main>
+</div>
+
+<nav class="tabbar" aria-label="화면">
+  <button type="button" data-tab="check"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>출석 체크</button>
+  <button type="button" data-tab="score"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>팀 점수</button>
+  <button type="button" data-tab="draw"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 002-2h12a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H6a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M10 6v12" stroke-dasharray="2 2"/></svg>추첨</button>
+  <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
+</nav>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const WD = ["일", "월", "화", "수", "목", "금", "토"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const $ = (s) => document.querySelector(s);
+  const now = new Date();
+  const todayYm = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+  const todayD = now.getDate();
+
+  function loadPref(k, d) { try { return localStorage.getItem("att." + k) || d; } catch (e) { return d; } }
+  function savePref(k, v) { try { if (v == null) localStorage.removeItem("att." + k); else localStorage.setItem("att." + k, v); } catch (e) {} }
+  function loadAuth() { try { const a = JSON.parse(localStorage.getItem("att.auth") || "null"); return a && a.pin ? a : null; } catch (e) { return null; } }
+
+  const state = {
+    ym: todayYm, day: todayD,
+    team: loadPref("team", "all"),
+    tab: loadPref("tab", "check"),
+    members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
+    startDate: "",
+    loaded: false, error: "", auth: loadAuth(), pinMode: true, teamPins: null, pinsLoading: false,
+    pending: 0, editingId: null, seq: 0,
+  };
+  if (!["check", "score", "draw", "roster"].includes(state.tab)) state.tab = "check";
+  const isAdmin = () => !!state.auth && state.auth.role === "admin";
+  const canTickTeam = (team) => !!state.auth && (state.auth.role === "admin" || state.auth.team === team);
+
+  // ---------- 서버 호출 ----------
+  function api(name, ...args) {
+    return new Promise((resolve, reject) => {
+      const r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      r[name].apply(r, args);
+    });
+  }
+  function errMsg(e) { return String((e && e.message) || e || "알 수 없는 오류").replace(/^(Exception|Error):\s*/, ""); }
+  function handleErr(e) {
+    const m = errMsg(e);
+    toast(m);
+    if (/PIN이 맞지 않|관리자만/.test(m)) { setAuth(null); }
+  }
+
+  // ---------- 날짜 ----------
+  function ymParts(ym) { const [y, m] = ym.split("-").map(Number); return { y, m }; }
+  function dim(ym) { const { y, m } = ymParts(ym); return new Date(y, m, 0).getDate(); }
+  function wday(ym, d) { const { y, m } = ymParts(ym); return new Date(y, m - 1, d).getDay(); }
+  function shiftYm(ym, k) { const { y, m } = ymParts(ym); const dt = new Date(y, m - 1 + k, 1); return dt.getFullYear() + "-" + pad(dt.getMonth() + 1); }
+  function isHoliday(ym, d) { return state.holidays.has(ym + "-" + pad(d)); }
+  function isFuture(ym, d) { if (ym > todayYm) return true; if (ym < todayYm) return false; return d > todayD; }
+  function beforeStart(ym, d) { return !!state.startDate && ym + "-" + pad(d) < state.startDate; }
+  function isWorkday(ym, d) { const w = wday(ym, d); return w >= 1 && w <= 5 && !isHoliday(ym, d) && !beforeStart(ym, d); }
+  function startLabel() { const [, m, d] = state.startDate.split("-").map(Number); return m + "월 " + d + "일"; }
+  function itemsFor(ym, d) { if (!isWorkday(ym, d)) return []; return wday(ym, d) === 3 ? ["P", "M", "W"] : ["P", "M"]; }
+  function defaultDay(ym) {
+    if (ym === todayYm) return todayD;
+    for (let d = 1; d <= dim(ym); d++) if (isWorkday(ym, d)) return d;
+    return 1;
+  }
+
+  // ---------- 도우미 ----------
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat()) {
+      if (c == null || c === false) continue;
+      e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return e;
+  }
+  function fmt(x) {
+    const r = Math.round(x * 10) / 10;
+    const s = Number.isInteger(r) ? String(Math.abs(r)) : Math.abs(r).toFixed(1);
+    return (r < 0 ? "−" : "") + s;
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $("#toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+  }
+  function teamsOf(list) { return [...new Set(list.map((m) => m.team))].sort((a, b) => a.localeCompare(b, "ko")); }
+  function sortMembers(list) {
+    return list.slice().sort((a, b) =>
+      a.team.localeCompare(b.team, "ko") ||
+      (a.role === "leader" ? 0 : 1) - (b.role === "leader" ? 0 : 1) ||
+      (a.order || 0) - (b.order || 0) ||
+      a.name.localeCompare(b.name, "ko"));
+  }
+  function getChecks(mid, d) { const r = state.att[mid]; return (r && r[pad(d)]) || ""; }
+  function armButton(btn, label, armedLabel, action) {
+    let armed = null;
+    btn.addEventListener("click", () => {
+      if (!armed) {
+        btn.classList.add("armed"); btn.textContent = armedLabel;
+        armed = setTimeout(() => { armed = null; btn.classList.remove("armed"); btn.textContent = label; }, 3000);
+        return;
+      }
+      clearTimeout(armed); armed = null;
+      action();
+    });
+    return btn;
+  }
+
+  // ---------- 불러오기 ----------
+  async function load(quiet) {
+    const ym = state.ym, seq = ++state.seq;
+    try {
+      const s = await api("getState", ym);
+      if (seq !== state.seq || ym !== state.ym) return;
+      if (state.pending > 0) return;
+      state.members = s.members || [];
+      state.att = s.att || {};
+      state.points = s.points || state.points;
+      state.holidays = new Set(s.holidays || []);
+      state.startDate = s.startDate || "";
+      state.pinMode = s.pinMode !== false;
+      if (!state.pinMode) {
+        // PIN 없이 쓰는 설정: 시트 주인이면 바로 관리자, 아니면 보기만
+        state.auth = s.owner ? { pin: "", role: "admin", team: null, auto: true } : null;
+      } else if (state.auth && state.auth.auto) {
+        state.auth = loadAuth();
+      }
+      state.loaded = true; state.error = "";
+    } catch (e) {
+      if (seq !== state.seq) return;
+      if (!quiet || !state.loaded) state.error = errMsg(e);
+    }
+    renderAll();
+  }
+
+  // ---------- PIN ----------
+  function setAuth(a) {
+    state.auth = a; state.teamPins = null;
+    try { if (a) localStorage.setItem("att.auth", JSON.stringify(a)); else localStorage.removeItem("att.auth"); } catch (e) {}
+    if (a && a.role === "leader") { state.team = a.team; savePref("team", a.team); }
+    renderAll();
+  }
+  function openPin(open) { $("#pinPanel").hidden = !open; renderPinPanel(); if (open && !state.auth) setTimeout(() => $("#pinInput").focus(), 50); }
+  function renderPinPanel() {
+    $("#pinForm").hidden = !!state.auth;
+    $("#pinInfo").hidden = !state.auth;
+    if (state.auth) $("#pinWho").textContent = isAdmin() ? "관리자로 쓰는 중이에요" : state.auth.team + " 팀장으로 쓰는 중이에요";
+  }
+  $("#roleBtn").addEventListener("click", () => { if (state.pinMode) openPin($("#pinPanel").hidden); });
+  $("#pinClose").addEventListener("click", () => openPin(false));
+  $("#pinClose2").addEventListener("click", () => openPin(false));
+  $("#logoutBtn").addEventListener("click", () => { setAuth(null); openPin(false); toast("PIN을 지웠어요. 이제 보기만 할 수 있어요."); });
+  $("#pinForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const pin = $("#pinInput").value.trim();
+    if (!pin) { toast("PIN을 넣어주세요."); return; }
+    const btn = $("#pinSubmit"); btn.disabled = true;
+    try {
+      const who = await api("checkPin", pin);
+      $("#pinInput").value = "";
+      setAuth({ pin, role: who.role, team: who.team });
+      openPin(false);
+      toast(who.role === "admin" ? "관리자로 들어왔어요." : who.team + " 팀장으로 들어왔어요. 자기 팀을 체크할 수 있어요.");
+    } catch (e) { toast(errMsg(e)); }
+    btn.disabled = false;
+  });
+
+  // ---------- 체크 쓰기 (칸마다 한 번에 하나씩) ----------
+  const cellQ = new Map(), cellBusy = new Set();
+  function queueCell(job) {
+    const k = job.ym + "|" + job.id + "|" + job.dd;
+    cellQ.set(k, job);
+    if (!cellBusy.has(k)) pumpCell(k);
+  }
+  async function pumpCell(k) {
+    cellBusy.add(k); state.pending++;
+    let failed = false;
+    while (cellQ.has(k)) {
+      const job = cellQ.get(k); cellQ.delete(k);
+      try { await api("setCheck", job.pin, job.ym, job.id, job.dd, job.val); }
+      catch (e) { failed = true; handleErr(e); }
+    }
+    cellBusy.delete(k); state.pending--;
+    if (failed && state.pending === 0) load(true);
+  }
+  function toggle(m, d, letter) {
+    if (!canTickTeam(m.team)) return;
+    const cur = getChecks(m.id, d);
+    const on = new Set(cur);
+    if (on.has(letter)) on.delete(letter);
+    else {
+      on.add(letter);
+      if (letter === "P") on.delete("M");
+      if (letter === "M") on.delete("P");
+    }
+    const next = ["P", "M", "W"].filter((x) => on.has(x)).join("");
+    const rec = { ...(state.att[m.id] || {}) };
+    if (next) rec[pad(d)] = next; else delete rec[pad(d)];
+    state.att[m.id] = rec;
+    queueCell({ pin: state.auth.pin, ym: state.ym, id: m.id, dd: pad(d), val: next });
+    renderCheck(); renderDays();
+  }
+
+  // ---------- 점수 ----------
+  function computeScores() {
+    const ym = state.ym, n = dim(ym), pts = state.points;
+    const days = [];
+    for (let d = 1; d <= n; d++) if (isWorkday(ym, d) && !isFuture(ym, d)) days.push(d);
+    const weds = days.filter((d) => wday(ym, d) === 3);
+    const teams = new Map();
+    for (const m of sortMembers(state.members)) {
+      let p = 0, mm = 0, ad = 0, w = 0;
+      for (const d of days) {
+        const c = getChecks(m.id, d);
+        const hp = c.includes("P"), hm = c.includes("M");
+        if (hp) p++;
+        if (hm) mm++;
+        if (hp || hm) ad++;
+        if (wday(ym, d) === 3 && c.includes("W")) w++;
+      }
+      const leader = m.role === "leader";
+      const a = leader ? 0 : ad * pts.aMember;
+      const pen = leader ? (days.length - ad) * pts.aLeader : 0;
+      const b = w * pts.b;
+      if (!teams.has(m.team)) teams.set(m.team, { team: m.team, people: [], bonus: 0, penalty: 0 });
+      const t = teams.get(m.team);
+      t.people.push({ m, p, mm, ad, w, total: a + b + pen });
+      t.bonus += a + b; t.penalty += pen;
+    }
+    const list = [...teams.values()];
+    const avg = list.length ? state.members.length / list.length : 0;
+    for (const t of list) {
+      t.size = t.people.length;
+      t.adj = t.bonus / t.size * avg;
+      t.final = t.adj + t.penalty;
+    }
+    list.sort((a, b) => b.final - a.final || a.team.localeCompare(b.team, "ko"));
+    return { list, avg, days, weds };
+  }
+
+  // ---------- 그리기 ----------
+  function renderAll() {
+    renderHeader(); renderDays(); renderTabs(); renderNotice(); renderPinPanel();
+    if (state.tab === "check") renderCheck();
+    if (state.tab === "score") renderScore();
+    if (state.tab === "draw") renderDraw();
+    if (state.tab === "roster") renderRoster();
+  }
+
+  function renderHeader() {
+    const { y, m } = ymParts(state.ym);
+    $("#monthLabel").textContent = y + "년 " + m + "월";
+    const rb = $("#roleBtn");
+    if (!state.pinMode) {
+      rb.textContent = isAdmin() ? "관리자" : "보기 전용";
+      rb.disabled = true;
+      rb.style.textDecoration = "none";
+      rb.style.cursor = "default";
+    } else {
+      rb.textContent = !state.auth ? "보기 전용 · PIN 넣기" : isAdmin() ? "관리자" : state.auth.team + " 팀장";
+      rb.disabled = false;
+      rb.style.textDecoration = "";
+      rb.style.cursor = "";
+    }
+  }
+
+  function renderNotice() {
+    let msg = "", warn = false;
+    if (state.error) { msg = "불러오지 못했어요. " + state.error; warn = true; }
+    else if (state.loaded && !state.auth && state.tab === "check") {
+      msg = state.pinMode ? "보기 전용이에요. 팀장 PIN을 넣으면 자기 팀을 체크할 수 있어요."
+                          : "보기 전용이에요. 시트를 만든 구글 계정으로 열어야 체크할 수 있어요.";
+    }
+    $("#noticeText").textContent = msg;
+    $("#notice").hidden = !msg;
+    $("#notice").classList.toggle("warn", warn);
+    $("#retryBtn").hidden = !state.error;
+  }
+  $("#retryBtn").addEventListener("click", () => { state.error = ""; renderNotice(); load(); });
+
+  let lastStripKey = "";
+  function renderDays() {
+    const box = $("#days");
+    box.hidden = state.tab !== "check";
+    if (box.hidden) return;
+    box.replaceChildren();
+    const ym = state.ym;
+    let selBtn = null;
+    for (let d = 1; d <= dim(ym); d++) {
+      const w = wday(ym, d);
+      const off = !isWorkday(ym, d);
+      const has = !off && state.members.some((m) => getChecks(m.id, d));
+      const cls = ["day", w === 3 && !off ? "wed" : "", off ? "off" : "", isHoliday(ym, d) ? "hol" : "",
+        isFuture(ym, d) ? "future" : "", ym === todayYm && d === todayD ? "today" : "",
+        d === state.day ? "sel" : "", has ? "has" : ""].filter(Boolean).join(" ");
+      const b = el("button", { type: "button", class: cls, "aria-pressed": String(d === state.day),
+        "aria-label": d + "일 " + WD[w] + "요일" + (isHoliday(ym, d) ? " 휴일" : ""),
+        onclick: () => { state.day = d; renderDays(); renderCheck(); } },
+        el("span", { class: "wd", text: WD[w] }), el("span", { class: "dn", text: d }), el("span", { class: "dot" }));
+      if (d === state.day) selBtn = b;
+      box.append(b);
+    }
+    const key = ym + "|" + state.tab;
+    if (selBtn && key !== lastStripKey) {
+      lastStripKey = key;
+      requestAnimationFrame(() => { box.scrollLeft = selBtn.offsetLeft - box.clientWidth / 2 + selBtn.clientWidth / 2; });
+    }
+  }
+
+  function renderTabs() {
+    for (const b of document.querySelectorAll(".tabbar button")) {
+      if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    }
+    $("#view-check").hidden = state.tab !== "check";
+    $("#view-score").hidden = state.tab !== "score";
+    $("#view-draw").hidden = state.tab !== "draw";
+    $("#view-roster").hidden = state.tab !== "roster";
+  }
+
+  function emptyBox(title, body) { return el("div", { class: "empty" }, el("strong", { text: title }), body); }
+  function loadingOrEmpty() {
+    if (!state.loaded) return emptyBox(state.error ? "불러오지 못했어요" : "불러오는 중이에요", state.error ? "위의 ‘다시 불러오기’를 눌러주세요." : "잠시만 기다려 주세요.");
+    if (!state.members.length) return emptyBox("아직 명단이 없어요",
+      isAdmin() ? "아래 ‘명단’ 탭에서 사람을 추가하거나 엑셀을 올리면 여기서 날짜별로 체크할 수 있어요."
+                : "관리자가 명단을 등록하면 여기서 날짜별로 P·M·W를 체크할 수 있어요.");
+    return null;
+  }
+
+  function renderCheck() {
+    const ym = state.ym, d = state.day, w = wday(ym, d);
+    const { m } = ymParts(ym);
+    $("#dayTitle").textContent = m + "월 " + d + "일 (" + WD[w] + ")";
+    const items = itemsFor(ym, d);
+    let sub;
+    const pre = beforeStart(ym, d);
+    if (w === 0 || w === 6) sub = "주말이라 체크할 모임이 없어요";
+    else if (pre) sub = "점수 시작일(" + startLabel() + ") 전이라 점수에 넣지 않아요";
+    else if (isHoliday(ym, d)) sub = "휴일이라 점수에 넣지 않아요";
+    else if (isFuture(ym, d)) sub = "아직 오지 않은 날이에요";
+    else sub = w === 3 ? "A미션 P 또는 M  ·  B미션 W" : "A미션 P 또는 M (하루에 하나)";
+    $("#daySub").textContent = sub;
+
+    const hb = $("#holidayBtn");
+    hb.hidden = !(isAdmin() && w >= 1 && w <= 5 && !pre);
+    hb.textContent = isHoliday(ym, d) ? "휴일 해제" : "휴일로 지정";
+
+    const teams = teamsOf(state.members);
+    if (state.team !== "all" && !teams.includes(state.team)) state.team = "all";
+    const chips = $("#teamChips");
+    chips.replaceChildren();
+    chips.hidden = teams.length < 2;
+    for (const t of ["all", ...teams]) {
+      chips.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.team === t), text: t === "all" ? "전체" : t,
+        onclick: () => { state.team = t; savePref("team", t); renderCheck(); } }));
+    }
+
+    const list = $("#checkList");
+    list.replaceChildren();
+    const blank = loadingOrEmpty();
+    if (blank) { list.append(blank); return; }
+    if (!items.length) {
+      list.append(emptyBox(w === 0 || w === 6 ? "주말이에요" : pre ? "점수 시작 전이에요" : "휴일이에요",
+        pre ? startLabel() + "부터 체크하고 점수에 넣어요." : "위 날짜 띠에서 평일을 골라주세요."));
+      return;
+    }
+    const future = isFuture(ym, d);
+    const shown = sortMembers(state.members).filter((x) => state.team === "all" || x.team === state.team);
+    for (const t of teamsOf(shown)) {
+      const people = shown.filter((x) => x.team === t);
+      const canTick = !future && canTickTeam(t);
+      const tally = el("span", { class: "tally" },
+        items.map((it) => el("span", { text: it + " " + people.filter((p) => getChecks(p.id, d).includes(it)).length + "/" + people.length })));
+      const card = el("div", { class: "team" }, el("div", { class: "teamhead" }, el("h3", { text: t }), tally));
+      for (const p of people) {
+        const c = getChecks(p.id, d);
+        card.append(el("div", { class: "person" },
+          el("div", { class: "who" },
+            el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
+            p.dept ? el("div", { class: "dp", text: p.dept }) : null),
+          el("div", { class: "toggles" }, items.map((it) =>
+            el("button", { type: "button", class: "tg " + it, "aria-pressed": String(c.includes(it)),
+              "aria-label": p.name + " " + it, disabled: !canTick, text: it,
+              onclick: () => toggle(p, d, it) })))));
+      }
+      list.append(card);
+    }
+  }
+
+  function renderScore() {
+    const pts = state.points;
+    $("#hAm").textContent = "+" + fmt(pts.aMember);
+    $("#hAl").textContent = fmt(pts.aLeader);
+    $("#hB").textContent = "+" + fmt(pts.b);
+    const form = $("#pointsForm");
+    form.hidden = !isAdmin();
+    if (!form.contains(document.activeElement)) {
+      $("#ptAm").value = pts.aMember; $("#ptAl").value = pts.aLeader; $("#ptB").value = pts.b;
+      $("#ptStart").value = state.startDate;
+    }
+    const box = $("#scoreList");
+    box.replaceChildren();
+    const blank = loadingOrEmpty();
+    const { m } = ymParts(state.ym);
+    if (blank) { $("#scoreSub").textContent = ""; box.append(blank); return; }
+    const { list, avg, days, weds } = computeScores();
+    if (!days.length) {
+      $("#scoreSub").textContent = m + "월은 아직 집계할 날이 없어요";
+      box.append(emptyBox("아직 집계할 날이 없어요", "평일이 지나면 점수가 쌓입니다."));
+      return;
+    }
+    $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + fmt(avg) + "명";
+    list.forEach((t, i) => {
+      const leaders = t.people.filter((x) => x.m.role === "leader").map((x) => x.m.name);
+      const table = el("table", {},
+        el("thead", {}, el("tr", {}, ["이름", "A일수", "P", "M", "W", "점수"].map((h) => el("th", { text: h })))),
+        el("tbody", {}, t.people.map((x) => el("tr", {},
+          el("td", { text: x.m.name + (x.m.role === "leader" ? " (팀장)" : "") }),
+          el("td", { text: x.ad + "/" + days.length }),
+          el("td", { text: x.p }),
+          el("td", { text: x.mm }),
+          el("td", { text: x.w + "/" + weds.length }),
+          el("td", { class: x.total < 0 ? "neg" : x.total > 0 ? "pos" : "", text: (x.total > 0 ? "+" : "") + fmt(x.total) })))));
+      box.append(el("div", { class: "score" + (i === 0 ? " first" : "") },
+        el("div", { class: "srow" },
+          el("div", { class: "rank", text: (i + 1) + "위" }),
+          el("div", { class: "sname" }, el("h3", { text: t.team }),
+            el("p", { class: "sub", text: t.size + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
+          el("div", { class: "final", text: fmt(t.final) })),
+        el("div", { class: "calc" },
+          el("span", { text: "가산점 " + fmt(t.bonus) + " ÷ " + t.size + "명 × " + fmt(avg) + "명 = " + fmt(t.adj) }),
+          el("span", { class: t.penalty < 0 ? "neg" : "", text: "팀장 감점 " + fmt(t.penalty) })),
+        el("details", {}, el("summary", { text: "사람별 보기" }), el("div", { class: "tablewrap" }, table))));
+    });
+  }
+
+  function renderRoster() {
+    const admin = isAdmin();
+    const { m: mon } = ymParts(state.ym);
+    $("#uploadLabel").hidden = !admin;
+    $("#tplBtn").textContent = mon + "월 양식 받기";
+    $("#excelHelp").textContent = admin
+      ? mon + "월 양식에는 지금 명단과 이미 체크한 내용이 들어 있어요. 날짜 칸에 P 또는 M, 수요일에는 W까지 적어(예: P, MW) 저장한 뒤 올리세요. 명단에 없는 사람은 자동으로 추가되고, 올리기 전에 미리보기로 확인할 수 있어요. 양식 받기가 안 되면 구글 시트에서 파일 → 다운로드 → Microsoft Excel을 쓰세요."
+      : mon + "월 출석 내용을 엑셀 파일로 받을 수 있어요. 엑셀 올리기는 관리자만 할 수 있어요.";
+    $("#memberForm").hidden = !admin;
+    $("#bulkBox").hidden = !admin;
+    $("#pinBox").hidden = !admin || !state.pinMode;
+    if (admin && state.pinMode) renderPins();
+
+    const teams = teamsOf(state.members);
+    $("#teamOptions").replaceChildren(...teams.map((t) => el("option", { value: t })));
+    $("#deptOptions").replaceChildren(...[...new Set(state.members.map((x) => x.dept).filter(Boolean))].map((t) => el("option", { value: t })));
+    $("#rosterSub").textContent = state.members.length ? teams.length + "팀 · " + state.members.length + "명" + (admin ? "" : " · 명단은 관리자만 바꿀 수 있어요") : "";
+
+    const box = $("#rosterList");
+    box.replaceChildren();
+    if (!state.loaded) { box.append(loadingOrEmpty()); return; }
+    if (!state.members.length) {
+      box.append(emptyBox("아직 명단이 없어요", admin ? "위에서 한 명씩 추가하거나 ‘여러 명 한 번에 추가’에 붙여넣거나 엑셀을 올리세요." : "관리자가 명단을 등록하면 여기에 보입니다."));
+      return;
+    }
+    const sorted = sortMembers(state.members);
+    for (const t of teams) {
+      const card = el("div", { class: "rteam" }, el("div", { class: "teamhead" }, el("h3", { text: t }), el("span", { class: "tally", text: sorted.filter((x) => x.team === t).length + "명" })));
+      for (const p of sorted.filter((x) => x.team === t)) {
+        const del = admin ? armButton(el("button", { type: "button", class: "small danger", text: "삭제" }), "삭제", "정말 삭제", async () => {
+          try { await api("deleteMember", state.auth.pin, p.id); toast(p.name + " 님을 명단에서 뺐어요."); state.teamPins = null; await load(); }
+          catch (e) { handleErr(e); }
+        }) : null;
+        card.append(el("div", { class: "rrow" },
+          el("div", { class: "who" },
+            el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
+            p.dept ? el("div", { class: "dp", text: p.dept }) : null),
+          admin ? el("div", { class: "rbtns" }, el("button", { type: "button", class: "small", text: "수정", onclick: () => startEdit(p) }), del) : null));
+      }
+      box.append(card);
+    }
+  }
+
+  // ---------- 응모권 추첨 ----------
+  // 점수에 들어가는 날(평일, 휴일·시작일 전·오늘 이후 제외)에 P 또는 M을 한 날 하루 = 응모권 1장
+  function ticketList() {
+    const { days } = computeScores();
+    const list = [];
+    for (const m of sortMembers(state.members)) {
+      let c = 0;
+      for (const d of days) { const v = getChecks(m.id, d); if (v.includes("P") || v.includes("M")) c++; }
+      if (c) list.push({ m, count: c });
+    }
+    list.sort((a, b) => b.count - a.count || a.m.team.localeCompare(b.m.team, "ko") || a.m.name.localeCompare(b.m.name, "ko"));
+    return { list, days };
+  }
+
+  let drawTimer = null, lastWinners = [], drawnFor = "";
+  function renderDraw() {
+    const { m } = ymParts(state.ym);
+    $("#drawForm").hidden = !isAdmin();
+    const box = $("#ticketList");
+    box.replaceChildren();
+    const blank = loadingOrEmpty();
+    if (blank) { $("#drawSub").textContent = ""; $("#drawPeople").textContent = "0"; $("#drawTotal").textContent = "0"; box.append(blank); return; }
+    const { list, days } = ticketList();
+    const total = list.reduce((s, e) => s + e.count, 0);
+    $("#drawPeople").textContent = list.length;
+    $("#drawTotal").textContent = total;
+    $("#drawSub").textContent = days.length
+      ? m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · P 또는 M을 한 날 하루 = 응모권 1장"
+      : m + "월은 아직 응모권이 없어요";
+    if (drawnFor && drawnFor !== state.ym) clearDrawResult();
+    if (!list.length) { box.append(emptyBox("아직 응모권이 없어요", "P나 M을 체크한 날이 생기면 여기에 이름별 응모권 수가 보여요.")); return; }
+    const max = list[0].count;
+    box.append(el("div", { class: "tickets" }, list.map((e) => el("div", { class: "trow" },
+      el("span", { class: "tn" }, e.m.name, " ", el("small", { text: e.m.team })),
+      el("span", { class: "barwrap" }, el("span", { class: "bar", style: "display:block;width:" + Math.max(3, Math.round(e.count / max * 100)) + "%" })),
+      el("span", { class: "tc", text: e.count + "장 · " + (e.count / total * 100).toFixed(1) + "%" })))));
+  }
+  function clearDrawResult() {
+    if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
+    $("#drawResult").replaceChildren(); $("#drawCopy").hidden = true; lastWinners = []; drawnFor = "";
+  }
+
+  // 치우침 없는 난수 (브라우저 보안 난수)
+  function randInt(n) {
+    const lim = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+    do { crypto.getRandomValues(a); } while (a[0] >= lim);
+    return a[0] % n;
+  }
+
+  $("#drawForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!isAdmin()) return;
+    const { list } = ticketList();
+    if (!list.length) { toast("응모권이 없어요."); return; }
+    const k = Number($("#drawN").value), dup = $("#drawDup").checked;
+    if (!Number.isInteger(k) || k < 1) { toast("당첨자 수를 1 이상의 정수로 넣어주세요."); return; }
+    const pool = list.map((e) => ({ m: e.m, count: e.count }));
+    let total = pool.reduce((s, e) => s + e.count, 0);
+    const allTickets = total, people = pool.length;
+    if (k > (dup ? total : pool.length)) {
+      toast(dup ? "응모권이 " + total + "장뿐이에요. 당첨자 수를 줄여주세요." : "참가자가 " + pool.length + "명뿐이에요. 당첨자 수를 줄여주세요.");
+      return;
+    }
+    // 응모권 수만큼 이름을 넣은 통에서 한 장씩 뽑는 것과 같습니다.
+    const winners = [];
+    for (let i = 0; i < k; i++) {
+      let r = randInt(total), j = 0;
+      while (r >= pool[j].count) { r -= pool[j].count; j++; }
+      winners.push(pool[j].m);
+      if (dup) { pool[j].count--; total--; if (!pool[j].count) pool.splice(j, 1); }
+      else { total -= pool[j].count; pool.splice(j, 1); }
+    }
+
+    clearDrawResult();
+    lastWinners = winners; drawnFor = state.ym;
+    const btn = $("#drawBtn"); btn.disabled = true;
+    const res = $("#drawResult");
+    let idx = 0;
+    const show = () => {
+      const w = winners[idx];
+      res.append(el("div", { class: "winner" }, el("span", { class: "no", text: (idx + 1) + "번째" }), w.name, el("small", { text: w.team })));
+      idx++;
+      if (idx >= winners.length) {
+        if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
+        $("#drawCopy").hidden = false; btn.disabled = false;
+        api("saveDraw", state.auth.pin, state.ym, winners.map((x) => x.name + " (" + x.team + ")"), allTickets, people)
+          .then(() => toast("추첨 결과를 시트의 ‘추첨기록’에 남겼어요."))
+          .catch(() => toast("추첨은 됐지만 기록을 남기지 못했어요."));
+      }
+    };
+    show();
+    if (winners.length > 1) drawTimer = setInterval(show, 900);
+  });
+
+  $("#drawCopy").addEventListener("click", () => {
+    const { m } = ymParts(drawnFor || state.ym);
+    const text = m + "월 응모권 추첨 결과\n" + lastWinners.map((w, i) => (i + 1) + ". " + w.name + " (" + w.team + ")").join("\n");
+    const done = () => { $("#drawCopy").textContent = "복사됨"; setTimeout(() => { $("#drawCopy").textContent = "결과 복사"; }, 1500); };
+    try {
+      navigator.clipboard.writeText(text).then(done, () => toast("복사가 막혔어요. 결과를 길게 눌러 복사해 주세요."));
+    } catch (e) { toast("복사가 막혔어요. 결과를 길게 눌러 복사해 주세요."); }
+  });
+
+  // ---------- 팀 PIN ----------
+  async function fetchPins() {
+    if (state.pinsLoading || !isAdmin()) return;
+    state.pinsLoading = true;
+    try { state.teamPins = await api("getTeamPins", state.auth.pin); }
+    catch (e) { handleErr(e); state.teamPins = []; }
+    state.pinsLoading = false;
+    if (state.tab === "roster") renderPins();
+  }
+  function renderPins() {
+    const box = $("#pinList");
+    if (state.teamPins === null) { box.replaceChildren(el("p", { class: "sub", text: "불러오는 중…" })); fetchPins(); return; }
+    box.replaceChildren();
+    if (!state.teamPins.length) { box.append(el("p", { class: "sub", text: "명단에 팀이 생기면 여기서 PIN을 만들 수 있어요." })); return; }
+    for (const row of state.teamPins) {
+      const regen = armButton(el("button", { type: "button", class: "small", text: row.pin ? "새로 만들기" : "만들기" }), row.pin ? "새로 만들기" : "만들기", "정말 바꾸기", async () => {
+        try { state.teamPins = await api("makeTeamPins", state.auth.pin, row.team); renderPins(); toast(row.team + " PIN을 만들었어요."); }
+        catch (e) { handleErr(e); }
+      });
+      box.append(el("div", { class: "rrow" },
+        el("div", { class: "who" }, el("div", { class: "nm", text: row.team })),
+        el("div", { class: "rbtns" }, el("span", { class: row.pin ? "pin" : "pin none", text: row.pin || "PIN 없음" }), regen)));
+    }
+  }
+  $("#makePinsBtn").addEventListener("click", async () => {
+    const btn = $("#makePinsBtn"); btn.disabled = true;
+    try { state.teamPins = await api("makeTeamPins", state.auth.pin, null); renderPins(); toast("PIN이 없던 팀에 PIN을 만들었어요."); }
+    catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // ---------- 명단 편집 ----------
+  function startEdit(p) {
+    state.editingId = p.id;
+    $("#fTeam").value = p.team; $("#fDept").value = p.dept || ""; $("#fName").value = p.name; $("#fRole").value = p.role;
+    $("#memberFormTitle").textContent = p.name + " 님 정보 수정";
+    $("#memberSubmit").textContent = "저장"; $("#cancelEdit").hidden = false;
+    $("#memberForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function resetForm() {
+    state.editingId = null;
+    $("#fName").value = ""; $("#fRole").value = "member";
+    $("#memberFormTitle").textContent = "사람 추가";
+    $("#memberSubmit").textContent = "추가"; $("#cancelEdit").hidden = true;
+  }
+  $("#cancelEdit").addEventListener("click", () => { $("#fTeam").value = ""; $("#fDept").value = ""; resetForm(); });
+  $("#memberForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!isAdmin()) return;
+    const body = { id: state.editingId, team: $("#fTeam").value.trim(), dept: $("#fDept").value.trim(), name: $("#fName").value.trim(), role: $("#fRole").value };
+    if (!body.team || !body.name) { toast("팀과 이름을 적어주세요."); return; }
+    const btn = $("#memberSubmit"); btn.disabled = true;
+    try {
+      await api("saveMember", state.auth.pin, body);
+      toast(state.editingId ? body.name + " 님 정보를 저장했어요." : body.name + " 님을 " + body.team + "에 추가했어요.");
+      if (state.editingId) resetForm(); else { $("#fName").value = ""; $("#fRole").value = "member"; }
+      state.teamPins = null;
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+  $("#bulkAdd").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const rows = $("#bulkText").value.split(/\r?\n/).map((l) => l.split(/\t|,/).map((s) => s.trim())).filter((r) => r.some(Boolean));
+    const bad = [], ok = [];
+    rows.forEach((r, i) => {
+      const [team, dept, name, role] = r;
+      if (!team || !name) bad.push(i + 1); else ok.push({ team, dept: dept || "", name, role: /장|leader/i.test(role || "") ? "leader" : "member" });
+    });
+    if (!ok.length) { toast("추가할 줄이 없어요. ‘팀, 부서, 이름, 역할’ 순서로 적어주세요."); return; }
+    const btn = $("#bulkAdd"); btn.disabled = true;
+    try {
+      const n = await api("bulkAdd", state.auth.pin, ok);
+      $("#bulkText").value = "";
+      toast(n + "명을 추가했어요." + (bad.length ? " " + bad.join(", ") + "번째 줄은 팀이나 이름이 없어 건너뛰었어요." : ""));
+      state.teamPins = null;
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  $("#pointsForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
+    const pts = { aMember: num("#ptAm", 3), aLeader: num("#ptAl", -5), b: num("#ptB", 1), startDate: $("#ptStart").value };
+    try {
+      const r = await api("savePoints", state.auth.pin, pts);
+      state.points = r.points; state.startDate = r.startDate || "";
+      document.activeElement.blur(); toast("배점과 시작일을 저장했어요."); renderAll();
+    }
+    catch (e) { handleErr(e); }
+  });
+  $("#holidayBtn").addEventListener("click", async () => {
+    const btn = $("#holidayBtn"); btn.disabled = true;
+    try { state.holidays = new Set(await api("toggleHoliday", state.auth.pin, state.ym, pad(state.day))); renderAll(); }
+    catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // ---------- 엑셀 ----------
+  function weekdayCols(ym) { const out = []; for (let d = 1; d <= dim(ym); d++) { const w = wday(ym, d); if (w >= 1 && w <= 5) out.push(d); } return out; }
+  function colHeader(ym, d) { return ymParts(ym).m + "/" + d + "(" + WD[wday(ym, d)] + ")" + (isHoliday(ym, d) ? " 휴일" : ""); }
+
+  function buildTemplate() {
+    const ym = state.ym, days = weekdayCols(ym);
+    const rows = [["팀", "부서", "이름", "역할", ...days.map((d) => colHeader(ym, d))]];
+    for (const p of sortMembers(state.members)) {
+      rows.push([p.team, p.dept, p.name, p.role === "leader" ? "팀장" : "팀원", ...days.map((d) => getChecks(p.id, d))]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [{ wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 6 }, ...days.map(() => ({ wch: 9 }))];
+    const guide = XLSX.utils.aoa_to_sheet([
+      ["작성 방법"],
+      ["1. ‘" + ym + "’ 시트의 한 줄이 한 사람입니다. 팀과 이름은 꼭 적어주세요."],
+      ["2. 역할 칸에는 팀장 또는 팀원을 적습니다."],
+      ["3. 날짜 칸에 그날 한 모임의 글자를 적습니다. 예: P, M, PW, MW (P와 M은 하루에 하나만)"],
+      ["   P 개인 오전모임 · M 온/오프 오전모임 · W 수요일 저녁모임 (W는 수요일 칸에만)"],
+      ["4. 빈칸은 ‘안 함’입니다. 올리면 이 달에서 엑셀에 있는 사람의 체크가 엑셀 내용으로 바뀝니다."],
+      ["5. 첫 줄(제목 줄)과 시트 이름은 바꾸지 마세요. 휴일 칸은 올려도 점수에 들어가지 않습니다."],
+    ]);
+    guide["!cols"] = [{ wch: 80 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, ym);
+    XLSX.utils.book_append_sheet(wb, guide, "작성 방법");
+    return XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  }
+
+  $("#tplBtn").addEventListener("click", () => {
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 페이지를 새로 열어주세요."); return; }
+    try {
+      const blob = new Blob([buildTemplate()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: "출석부_" + state.ym + ".xlsx" });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    } catch (e) { toast("양식을 만들지 못했어요. 구글 시트에서 파일 → 다운로드를 써주세요."); }
+  });
+
+  function parseWorkbook(buf) {
+    const wb = XLSX.read(buf, { cellDates: true });
+    const sheetName = wb.SheetNames.find((n) => /^\s*\d{4}-\d{2}\s*$/.test(n)) || wb.SheetNames[0];
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: "" });
+    const hi = rows.findIndex((r) => r.some((c) => String(c).trim() === "이름"));
+    if (hi < 0) throw new Error("‘이름’ 제목 칸을 찾지 못했어요. 양식 받기로 받은 파일을 써주세요.");
+    const head = rows[hi];
+    const col = (k) => head.findIndex((c) => String(c).trim() === k);
+    const cTeam = col("팀"), cDept = col("부서"), cName = col("이름"), cRole = col("역할");
+    if (cTeam < 0) throw new Error("‘팀’ 제목 칸을 찾지 못했어요.");
+    const fixed = [cTeam, cDept, cName, cRole];
+    const dateCols = [];
+    head.forEach((c, i) => {
+      if (fixed.includes(i)) return;
+      let mo, d, yr = null;
+      if (c instanceof Date) { mo = c.getMonth() + 1; d = c.getDate(); yr = c.getFullYear(); }
+      else { const mt = /(\d{1,2})\s*[\/.\-월]\s*(\d{1,2})/.exec(String(c)); if (!mt) return; mo = +mt[1]; d = +mt[2]; }
+      dateCols.push({ i, mo, d, yr });
+    });
+    if (!dateCols.length) throw new Error("날짜 제목 칸(예: 11/3(월))을 찾지 못했어요.");
+    let year, month;
+    const sm = /^\s*(\d{4})-(\d{2})\s*$/.exec(sheetName);
+    if (sm) { year = +sm[1]; month = +sm[2]; }
+    else {
+      month = dateCols[0].mo;
+      year = dateCols[0].yr || (month > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear());
+    }
+    const ym = year + "-" + pad(month);
+    const n = dim(ym);
+    const warnings = [];
+    let skippedCells = 0, oddCells = 0, bothCells = 0;
+    const people = new Map();
+    for (let r = hi + 1; r < rows.length; r++) {
+      const row = rows[r];
+      const team = String(row[cTeam] ?? "").trim();
+      const name = String(row[cName] ?? "").trim();
+      const rest = dateCols.some((dc) => String(row[dc.i] ?? "").trim());
+      if (!team && !name && !rest) continue;
+      if (!team || !name) { warnings.push((r + 1) + "번째 줄은 팀이나 이름이 없어 건너뛰어요."); continue; }
+      const roleTxt = cRole >= 0 ? String(row[cRole] ?? "").trim() : "";
+      const d = {};
+      for (const dc of dateCols) {
+        const raw = String(row[dc.i] ?? "").toUpperCase();
+        if (!raw.trim()) continue;
+        if (raw.replace(/[PMW\s,·\/.]/g, "")) oddCells++;
+        let letters = ["P", "M", "W"].filter((x) => raw.includes(x));
+        if (!letters.length) continue;
+        if (dc.mo !== month || dc.d < 1 || dc.d > n || !isWorkday(ym, dc.d)) { skippedCells++; continue; }
+        if (wday(ym, dc.d) !== 3 && letters.includes("W")) { letters = letters.filter((x) => x !== "W"); skippedCells++; }
+        if (letters.includes("P") && letters.includes("M")) {
+          const drop = raw.indexOf("P") < raw.indexOf("M") ? "M" : "P";
+          letters = letters.filter((x) => x !== drop); bothCells++;
+        }
+        if (letters.length) d[pad(dc.d)] = letters.join("");
+      }
+      const key = team + "\u0000" + name;
+      if (people.has(key)) warnings.push(team + " " + name + " 님이 두 번 나와서 아래 줄을 썼어요.");
+      people.set(key, {
+        team, name, dept: cDept >= 0 ? String(row[cDept] ?? "").trim() : "",
+        role: /장|leader/i.test(roleTxt) ? "leader" : "member", roleGiven: cRole >= 0 && !!roleTxt, d,
+      });
+    }
+    if (skippedCells) warnings.push("주말·휴일·점수 시작일 전 칸이나 수요일이 아닌 칸의 W, 다른 달 칸 " + skippedCells + "개는 넣지 않아요.");
+    if (bothCells) warnings.push("P와 M이 같이 적힌 칸이 " + bothCells + "개 있어요. 하루에 하나만 되니 앞에 적힌 글자만 넣어요.");
+    if (oddCells) warnings.push("P, M, W 말고 다른 글자가 있는 칸이 " + oddCells + "개 있어요. P·M·W만 읽었어요.");
+    return { ym, people: [...people.values()], warnings };
+  }
+
+  let plan = null;
+  function renderPreview() {
+    const box = $("#importPreview");
+    box.replaceChildren();
+    if (!plan) { box.hidden = true; return; }
+    box.hidden = false;
+    const { y, m } = ymParts(plan.ym);
+    const known = new Set(state.members.map((x) => x.team + "\u0000" + x.name));
+    const fresh = plan.people.filter((p) => !known.has(p.team + "\u0000" + p.name));
+    const cnt = { P: 0, M: 0, W: 0 };
+    for (const p of plan.people) for (const v of Object.values(p.d)) for (const ch of v) cnt[ch]++;
+    const teams = new Set(plan.people.map((p) => p.team));
+    box.append(
+      el("h3", { text: y + "년 " + m + "월 출석 가져오기 미리보기" }),
+      el("ul", {},
+        el("li", { text: teams.size + "팀 " + plan.people.length + "명" + (fresh.length ? " (새로 추가 " + fresh.length + "명)" : "") }),
+        el("li", { text: "체크 " + (cnt.P + cnt.M + cnt.W) + "개 · P " + cnt.P + " · M " + cnt.M + " · W " + cnt.W }),
+        el("li", { text: "엑셀에 있는 사람의 " + m + "월 체크는 엑셀 내용으로 바뀌어요. 엑셀에 없는 사람은 그대로 둬요." })),
+      fresh.length ? el("p", { class: "names", text: "새로 추가: " + fresh.map((p) => p.team + " " + p.name).join(", ") }) : null,
+      plan.warnings.length ? el("ul", { class: "warnlist" }, plan.warnings.slice(0, 8).map((w) => el("li", { text: w })),
+        plan.warnings.length > 8 ? el("li", { text: "외 " + (plan.warnings.length - 8) + "건" }) : null) : null,
+      el("div", { class: "actions" },
+        el("button", { type: "button", class: "btn secondary", text: "취소", onclick: () => { plan = null; renderPreview(); } }),
+        el("button", { type: "button", class: "btn", id: "importGo", text: m + "월로 가져오기", disabled: !plan.people.length, onclick: runImport })));
+  }
+
+  $("#xlsxFile").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 페이지를 새로 열어주세요."); return; }
+    try {
+      plan = parseWorkbook(await file.arrayBuffer());
+      if (!plan.people.length) toast("가져올 사람이 없어요. 팀과 이름 칸을 확인해 주세요.");
+    } catch (e) { plan = null; toast(errMsg(e) || "엑셀 파일을 읽지 못했어요."); }
+    renderPreview();
+  });
+
+  async function runImport() {
+    if (!plan || !isAdmin()) return;
+    const go = $("#importGo"); if (go) { go.disabled = true; go.textContent = "가져오는 중…"; }
+    const p0 = plan;
+    try {
+      const people = p0.people.map((p) => ({ team: p.team, dept: p.dept, name: p.name, role: p.role, roleGiven: p.roleGiven, d: p.d }));
+      const r = await api("importMonth", state.auth.pin, p0.ym, people);
+      plan = null; renderPreview();
+      toast(r.count + "명의 출석을 가져왔어요." + (r.added ? " 새로 " + r.added + "명을 명단에 넣었어요." : ""));
+      state.teamPins = null;
+      state.ym = p0.ym; state.day = defaultDay(p0.ym);
+      state.tab = "score"; savePref("tab", "score");
+      await load(); window.scrollTo(0, 0);
+    } catch (e) {
+      handleErr(e);
+      if (go) { go.disabled = false; go.textContent = "다시 시도"; }
+    }
+  }
+
+  // ---------- 탐색 ----------
+  for (const b of document.querySelectorAll(".tabbar button")) {
+    b.addEventListener("click", () => { state.tab = b.dataset.tab; savePref("tab", state.tab); renderAll(); window.scrollTo(0, 0); });
+  }
+  function goMonth(k) {
+    state.ym = shiftYm(state.ym, k);
+    state.day = defaultDay(state.ym);
+    state.att = {}; state.loaded = false;
+    renderAll();
+    load();
+  }
+  $("#prevM").addEventListener("click", () => goMonth(-1));
+  $("#nextM").addEventListener("click", () => goMonth(1));
+
+  // 다른 사람이 체크한 내용을 30초마다, 그리고 앱으로 돌아올 때 다시 불러옵니다.
+  setInterval(() => { if (!document.hidden && state.pending === 0) load(true); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.pending === 0) load(true); });
+
+  if (state.auth && state.auth.role === "leader") state.team = state.auth.team;
+  state.day = defaultDay(state.ym);
+  renderAll();
+  load();
+})();
+</script>
+</body>
+</html>
