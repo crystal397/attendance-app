@@ -58,7 +58,7 @@ function setup() {
   if (s['팀장A감점'] === undefined || s['팀장A감점'] === '') setSetting_('팀장A감점', DEFAULT_POINTS.aLeader, '팀장이 평일에 P, M 둘 다 안 한 날 하루 점수');
   if (s['B점수'] === undefined || s['B점수'] === '') setSetting_('B점수', DEFAULT_POINTS.b, '수요일 W를 한 사람 1회 점수 (팀장 포함)');
   if (s['시작일'] === undefined) setSetting_('시작일', '', '이 날짜 전은 점수에서 뺍니다. 예: 2026-11-12. 비우면 처음부터 계산.');
-  if (s['개근배수'] === undefined || s['개근배수'] === '') setSetting_('개근배수', DEFAULT_DRAW.perfectMul, '점수 인정일에 하루도 빠짐없이 P 또는 M을 한 사람의 응모권 배수. 1이면 가중치 없음.');
+  if (s['개근배수'] === undefined || s['개근배수'] === '') setSetting_('개근배수', DEFAULT_DRAW.perfectMul, '점수 인정일에 하루도 빠짐없이 M을 한 사람(M개근)의 응모권 배수. P가 섞인 개근은 배수 없음. 1이면 가중치 없음.');
   if (s['당첨제외개월'] === undefined || s['당첨제외개월'] === '') setSetting_('당첨제외개월', DEFAULT_DRAW.excludeMonths, '최근 몇 달의 당첨자를 추첨에서 뺄지. 1이면 직전 달만, 0이면 빼지 않음.');
   if (s['PIN사용'] === undefined || s['PIN사용'] === '') setSetting_('PIN사용', '아니오', '아니오: 시트 주인만 PIN 없이 관리자로 씀(배포 액세스 ‘나만’). 예: 팀장은 팀 PIN, 관리자는 관리자 PIN으로 씀(배포 액세스 ‘모든 사용자’).');
 

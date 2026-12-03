@@ -185,11 +185,50 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .winner small { font-weight: 400; font-size: 13px; color: var(--muted); }
 .winner .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .winner .badge { font-size: 12px; background: var(--surface); }
-.winner.spin { animation: none; background: var(--surface); border: 1px dashed var(--line); }
-.winner.spin .nm { color: var(--muted); }
-.winner.landed { animation: pop .35s ease-out; }
 @keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .winner, .winner.landed { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .winner { animation: none; } }
+
+/* 추첨 무대: 화면 전체를 덮는 슬롯 릴. 무대라서 밝은/어두운 모드와 상관없이 늘 어둡게. */
+html.lock, html.lock body { overflow: hidden; }
+.stage { --gold: #F5C451; --dim: #9FB4BF; position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; overflow: hidden; color: #F3F7F9; color-scheme: dark;
+  background: radial-gradient(120% 80% at 50% 38%, #17394A 0%, #0A1820 55%, #050C10 100%);
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.stage :focus-visible { outline-color: var(--gold); }
+.stage-top { display: flex; align-items: center; gap: 8px; }
+.stage-month { flex: 1; font-size: 14px; color: var(--dim); letter-spacing: .04em; }
+.stage-icon { width: 44px; height: 44px; border-radius: 22px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); display: grid; place-items: center; padding: 0; }
+.stage-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.stage-icon .snd-off, .stage-icon.off .snd-on { display: none; }
+.stage-icon.off .snd-off { display: inline; }
+.stage-main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.stage-title { font-size: clamp(22px, 6vw, 32px); font-weight: 700; letter-spacing: .02em; text-align: center; }
+.stage-title.last { color: var(--gold); text-shadow: 0 0 24px rgba(245,196,81,.45); animation: throb 1.2s ease-in-out infinite; }
+@keyframes throb { 50% { transform: scale(1.06); } }
+.reel { --row: clamp(72px, 18vw, 104px); position: relative; width: min(100%, 560px); border-radius: 22px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.14); transition: box-shadow .4s, border-color .4s; }
+.reel.hit { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 70px rgba(245,196,81,.35); }
+.reel-win { height: calc(var(--row) * 3); overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent); mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent); }
+.reel-strip { will-change: transform; }
+.reel-row { height: var(--row); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding: 0 20px; }
+.reel-row .rn { display: block; max-width: 100%; font-size: calc(var(--row) * .46); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reel-row .rt { font-size: calc(var(--row) * .17); color: var(--dim); margin-top: 3px; }
+.reel.hit .reel-row:not(.win) { opacity: .35; transition: opacity .4s; }
+.reel.hit .reel-row.win .rn { color: var(--gold); animation: hit .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes hit { 0% { transform: scale(.9); } 45% { transform: scale(1.22); } 100% { transform: scale(1.08); } }
+.reel-mark { position: absolute; left: 0; right: 0; top: var(--row); height: var(--row); border-block: 2px solid rgba(245,196,81,.75); background: rgba(245,196,81,.07); pointer-events: none; }
+.reel-mark::before, .reel-mark::after { content: ""; position: absolute; top: 50%; margin-top: -10px; border: 10px solid transparent; }
+.reel-mark::before { left: -2px; border-left-color: var(--gold); }
+.reel-mark::after { right: -2px; border-right-color: var(--gold); }
+.stage-who { min-height: 30px; display: flex; align-items: center; gap: 10px; font-size: 18px; color: var(--dim); }
+.stage-who .badge { font-size: 13px; background: var(--gold); color: #1B1405; }
+.stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; }
+.stage-list li { padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.08); font-size: 15px; font-weight: 600; animation: pop .35s ease-out; }
+.stage-list .n { font-family: var(--mono); color: var(--gold); margin-right: 6px; }
+.stage-list small { font-weight: 400; color: var(--dim); }
+.stage-actions { display: flex; justify-content: center; position: relative; z-index: 3; }
+.stage-btn { height: 56px; width: min(100%, 340px); border-radius: 28px; font-size: 18px; background: var(--gold); color: #1B1405; }
+.stage-btn.wait { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .stage-title.last, .reel.hit .reel-row.win .rn, .stage-list li { animation: none; } }
 .drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
 .lrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -202,7 +241,7 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabbar button[aria-current="page"] { color: var(--accent); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 7; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 32px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 32px); }
 
 @media (max-width: 380px) {
   .tg { width: 40px; height: 40px; }
@@ -371,6 +410,28 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
   <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
 </nav>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<div id="stage" class="stage" role="dialog" aria-modal="true" aria-labelledby="stageTitle" hidden>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div class="stage-top">
+    <span class="stage-month" id="stageMonth"></span>
+    <button type="button" class="stage-icon" id="stageSound" aria-label="효과음 끄기">
+      <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></svg>
+      <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button type="button" class="stage-icon" id="stageClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="stage-main">
+    <p class="stage-title" id="stageTitle"></p>
+    <div class="reel" id="reel" aria-hidden="true">
+      <div class="reel-win"><div class="reel-strip" id="reelStrip"></div></div>
+      <div class="reel-mark"></div>
+    </div>
+    <p class="stage-who" id="stageWho" aria-live="polite"></p>
+    <ol class="stage-list" id="stageList"></ol>
+  </div>
+  <div class="stage-actions"><button type="button" class="btn stage-btn" id="stageNext">다음 당첨자 뽑기</button></div>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -856,10 +917,13 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 
   // ---------- 응모권 추첨 ----------
   // <draw-logic> 시트·화면과 상관없는 순수 계산입니다. test-draw.mjs가 이 부분만 떼어 시험합니다.
-  // 개근 = 점수 인정일 전부에 P 또는 M을 한 사람. 개근자 응모권 = 참여일 × 개근배수 (반올림).
-  function ticketsFor(done, totalDays, mul) {
+  // 개근 = 점수 인정일 전부에 P 또는 M을 한 사람 (‘개근’ 표시와 당첨 보장의 기준).
+  // 응모권 배수는 그중 인정일 전부를 M으로 채운 사람(M개근)만: 참여일 × 개근배수 (반올림).
+  // done = P 또는 M을 한 날 수, mDone = M을 한 날 수
+  function ticketsFor(done, mDone, totalDays, mul) {
     const perfect = totalDays > 0 && done === totalDays;
-    return { perfect, tickets: perfect ? Math.max(done, Math.round(done * mul)) : done };
+    const mPerfect = perfect && mDone === totalDays;
+    return { perfect, mPerfect, tickets: mPerfect ? Math.max(done, Math.round(done * mul)) : done };
   }
   // 응모권 수만큼 이름을 넣은 통에서 한 장 뽑기. rnd(n)은 0 이상 n 미만 정수.
   function pickIndex(pool, rnd) {
@@ -899,10 +963,14 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
     const excl = cfg.excludeMonths > 0 && $("#drawExcl").checked;
     const list = [];
     for (const m of sortMembers(state.members)) {
-      let done = 0;
-      for (const d of days) { const v = getChecks(m.id, d); if (v.includes("P") || v.includes("M")) done++; }
+      let done = 0, mDone = 0;
+      for (const d of days) {
+        const v = getChecks(m.id, d);
+        if (v.includes("P") || v.includes("M")) done++;
+        if (v.includes("M")) mDone++;
+      }
       if (!done) continue;
-      const t = ticketsFor(done, days.length, cfg.perfectMul);
+      const t = ticketsFor(done, mDone, days.length, cfg.perfectMul);
       const past = excl ? wonBefore(m, state.pastWinners) : null;
       list.push({ m, done, perfect: t.perfect, tickets: t.tickets, past, count: past ? 0 : t.tickets });
     }
@@ -1001,10 +1069,9 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
     lastWinners = winners; drawnFor = ym;
     const btn = $("#drawBtn"); btn.disabled = true;
     const res = $("#drawResult");
-    const names = entries.map((e) => e.m.name);
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const finish = () => {
+      if (run !== drawRun) return;
       $("#drawCopy").hidden = false; btn.disabled = false;
       api("saveDraw", state.auth.pin, ym,
         winners.map((w) => ({ id: w.m.id, label: w.m.name + " (" + w.m.team + ")" })),
@@ -1016,36 +1083,221 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
         .catch(() => toast("추첨은 됐지만 기록을 남기지 못했어요."));
     };
 
-    // 한 명씩: 이름이 빠르게 바뀌다가 점점 느려지며 멈춥니다.
-    let idx = 0;
-    const reveal = () => {
-      if (run !== drawRun) return;
-      if (idx >= winners.length) { finish(); return; }
-      const i = idx++, w = winners[i];
-      const nm = el("span", { class: "nm", text: names[0] }), sm = el("small");
-      const row = el("div", { class: "winner spin" }, el("span", { class: "no", text: (i + 1) + "번째" }), nm, sm);
-      res.append(row);
-      const land = () => {
-        nm.textContent = w.m.name; sm.textContent = w.m.team;
-        row.className = "winner landed";
-        if (w.perfect) row.append(el("span", { class: "badge", text: "개근" }));
-        setTimeout(reveal, still ? 0 : 700);
-      };
-      if (still) { land(); return; }
-      let delay = 40, prev = -1;
-      const tick = () => {
+    // 전체화면 무대에서 한 명씩 공개. 한 명이 멈출 때마다 아래 결과 칸에도 한 줄씩 남깁니다.
+    sfx.unlock(); // 아이폰은 버튼을 누른 그 순간에만 소리를 켤 수 있어요
+    openStage(ym, entries, winners,
+      (w, i) => {
         if (run !== drawRun) return;
-        if (delay > 300) { land(); return; }
-        let j = Math.floor(Math.random() * names.length);
-        if (names.length > 1 && j === prev) j = (j + 1) % names.length;
-        prev = j; nm.textContent = names[j];
-        delay *= 1.13;
-        setTimeout(tick, delay);
-      };
-      tick();
-    };
-    reveal();
+        res.append(el("div", { class: "winner" }, el("span", { class: "no", text: (i + 1) + "번째" }),
+          el("span", { class: "nm", text: w.m.name }), el("small", { text: w.m.team }),
+          w.perfect ? el("span", { class: "badge", text: "개근" }) : null));
+      },
+      finish);
   });
+
+  // ---------- 추첨 무대 (전체화면 슬롯) ----------
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 효과음: 파일 없이 브라우저에서 바로 만든 소리. 끄고 켠 상태는 이 기기에 기억합니다.
+  const sfx = (() => {
+    let ac = null, on = loadPref("drawSound", "on") !== "off";
+    function ready() {
+      if (!on) return null;
+      try {
+        if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac = new C(); }
+        if (ac.state === "suspended") ac.resume();
+      } catch (e) { return null; }
+      return ac;
+    }
+    function tone(f, at, dur, type, vol) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g); g.connect(ac.destination);
+      o.start(at); o.stop(at + dur + 0.05);
+    }
+    return {
+      get on() { return on; },
+      toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); return on; },
+      unlock() { ready(); },
+      tick() { if (ready()) tone(1400, ac.currentTime, 0.04, "square", 0.035); },
+      win(big) {
+        if (!ready()) return;
+        const t = ac.currentTime + 0.02;
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.09, 0.55, "triangle", 0.2));
+        if (big) [783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => tone(f, t + 0.5 + i * 0.08, 0.9, "triangle", 0.16));
+      },
+    };
+  })();
+
+  // 꽃가루: 캔버스에 종이 조각을 뿌리고 중력으로 떨어뜨립니다. 화면 주사율과 상관없이 같은 속도.
+  const confetti = (() => {
+    const COLORS = ["#F5C451", "#FFE29A", "#6DB1CD", "#5EC29B", "#F07B67", "#73A9E4", "#FFFFFF"];
+    let cv = null, ctx = null, parts = [], raf = 0, prev = 0;
+    function fit() {
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    function spray(x, y, n, angle, spread, speed) {
+      for (let i = 0; i < n; i++) {
+        const a = angle + (Math.random() - 0.5) * spread, v = speed * (0.45 + Math.random() * 0.75);
+        parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.4,
+          w: 6 + Math.random() * 6, h: 4 + Math.random() * 6, c: COLORS[i % COLORS.length], t: 0, life: 150 + Math.random() * 90, wob: Math.random() * 6.28 });
+      }
+    }
+    function step(now) {
+      const k = Math.min(3, (now - prev) / 16.67 || 1); prev = now;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      parts = parts.filter((p) => p.t < p.life && p.y < innerHeight + 40);
+      for (const p of parts) {
+        p.t += k; p.vy += 0.25 * k;
+        const drag = Math.pow(0.985, k); p.vx *= drag; p.vy *= drag;
+        p.wob += 0.1 * k; p.x += (p.vx + Math.sin(p.wob) * 0.6) * k; p.y += p.vy * k; p.r += p.vr * k;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, (p.life - p.t) / 30));
+        ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.scale(1, Math.cos(p.t * 0.15 + p.wob));
+        ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      raf = parts.length ? requestAnimationFrame(step) : 0;
+    }
+    return {
+      burst(big) {
+        if (!cv) { cv = $("#confetti"); ctx = cv.getContext("2d"); }
+        fit();
+        const r = $("#reel").getBoundingClientRect(), W = innerWidth, H = innerHeight;
+        spray(r.left + r.width / 2, r.top + r.height / 2, big ? 150 : 100, -Math.PI / 2, Math.PI * 1.2, big ? 15 : 12);
+        if (big) { spray(0, H * 0.85, 100, -Math.PI / 3, 0.7, 23); spray(W, H * 0.85, 100, -Math.PI * 2 / 3, 0.7, 23); }
+        if (!raf) { prev = performance.now(); raf = requestAnimationFrame(step); }
+      },
+      stop() { parts = []; if (raf) cancelAnimationFrame(raf); raf = 0; if (ctx) ctx.clearRect(0, 0, innerWidth, innerHeight); },
+    };
+  })();
+
+  const stage = { run: 0, entries: [], winners: [], idx: 0, onLand: null, onDone: null, done: false, spinning: false };
+
+  // 릴에 올릴 이름 띠: 무작위 참가자들 + 끝에서 두 번째 칸에 당첨자.
+  // 당첨자 바로 앞뒤 몇 칸에는 당첨자 이름을 넣지 않아 멈출 때 헷갈리지 않게 합니다.
+  function reelRows(entries, w, len) {
+    const rows = [];
+    let prev = null;
+    for (let i = 0; i < len; i++) {
+      let e = w;
+      if (i !== len - 2) {
+        const avoidW = i >= len - 7 && entries.some((x) => x.m.id !== w.m.id);
+        for (let tries = 0; tries < 20; tries++) {
+          e = entries[Math.floor(Math.random() * entries.length)];
+          if ((entries.length < 2 || e !== prev) && !(avoidW && e.m.id === w.m.id)) break;
+        }
+      }
+      prev = e;
+      rows.push(el("div", { class: "reel-row" }, el("span", { class: "rn", text: e.m.name }), el("span", { class: "rt", text: e.m.team })));
+    }
+    return rows;
+  }
+
+  function openStage(ym, entries, winners, onLand, onDone) {
+    Object.assign(stage, { run: stage.run + 1, entries, winners, idx: 0, onLand, onDone, done: false, spinning: false });
+    $("#stageMonth").textContent = monthOf(ym) + " 응모권 추첨";
+    $("#stageList").replaceChildren();
+    syncSoundBtn();
+    $("#stage").hidden = false;
+    document.documentElement.classList.add("lock");
+    $("#stageClose").focus({ preventScroll: true });
+    spinNext();
+  }
+
+  function finishStage() { if (!stage.done) { stage.done = true; stage.onDone(); } }
+
+  function spinNext() {
+    const s = stage, run = s.run, i = s.idx, k = s.winners.length, w = s.winners[i], last = i === k - 1;
+    const still = reducedMotion();
+    const title = $("#stageTitle");
+    title.textContent = k === 1 ? "당첨자" : last ? "마지막 당첨자" : (i + 1) + "번째 당첨자";
+    title.classList.toggle("last", last && k > 1);
+    const btn = $("#stageNext"), reel = $("#reel"), strip = $("#reelStrip");
+    btn.classList.add("wait");
+    $("#stageWho").replaceChildren();
+    reel.classList.remove("hit");
+    s.spinning = true;
+
+    // 마지막 당첨자는 더 길게, 더 오래 돕니다.
+    const len = still ? 3 : last ? 96 : 64, end = len - 2;
+    const rows = reelRows(s.entries, w, len);
+    strip.replaceChildren(...rows);
+    const rowH = () => rows[0].getBoundingClientRect().height;
+    const setPos = (c) => { strip.style.transform = "translate3d(0," + (-(c - 1) * rowH()) + "px,0)"; };
+
+    const land = () => {
+      if (run !== s.run) return;
+      setPos(end);
+      s.spinning = false;
+      rows[end].classList.add("win");
+      reel.classList.add("hit");
+      $("#stageWho").replaceChildren(...[w.m.team, w.perfect ? el("span", { class: "badge", text: "개근" }) : null].filter(Boolean));
+      $("#stageList").append(el("li", null, el("span", { class: "n", text: i + 1 }), w.m.name + " ", el("small", { text: w.m.team })));
+      sfx.win(last && k > 1);
+      if (!still) confetti.burst(last && k > 1);
+      s.idx++;
+      s.onLand(w, i);
+      if (s.idx >= k) finishStage();
+      btn.textContent = s.idx >= k ? "결과 보기" : "다음 당첨자 뽑기";
+      // 연달아 누르다 다음 추첨을 건너뛰지 않도록 잠깐 뒤에 버튼을 보여줍니다.
+      setTimeout(() => { if (run === s.run) { btn.classList.remove("wait"); btn.focus({ preventScroll: true }); } }, still ? 0 : 800);
+    };
+    if (still) { land(); return; }
+
+    // 처음엔 빠르게, 점점 느려지다가(2차 감속) 당첨자를 살짝 지나친 뒤 되돌아와 멈춥니다.
+    const D = last ? 7000 : 4600, OVER = 0.35, BACK = 450, from = 1, dist = end - from + OVER;
+    let t0 = null, shown = from, lastTick = 0;
+    setPos(from);
+    const frame = (now) => {
+      if (run !== s.run) return;
+      if (t0 === null) t0 = now;
+      const t = now - t0;
+      if (t >= D + BACK) { land(); return; }
+      let c;
+      if (t < D) { const p = t / D; c = from + dist * (1 - (1 - p) * (1 - p)); }
+      else { const p = (t - D) / BACK; c = end + OVER * (1 - p * p * (3 - 2 * p)); }
+      setPos(c);
+      const r = Math.round(c);
+      if (r !== shown) { shown = r; if (now - lastTick > 28) { lastTick = now; sfx.tick(); } }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  // 닫기: 도는 중이면 남은 당첨자를 바로 결과 칸에 모두 보여주고 기록합니다 (다시 뽑기 아님).
+  function closeStage() {
+    if ($("#stage").hidden) return;
+    const s = stage;
+    s.run++; s.spinning = false;
+    for (; s.idx < s.winners.length; s.idx++) s.onLand(s.winners[s.idx], s.idx);
+    finishStage();
+    confetti.stop();
+    $("#stage").hidden = true;
+    document.documentElement.classList.remove("lock");
+    $("#drawResult").scrollIntoView({ block: "nearest" });
+  }
+
+  function syncSoundBtn() {
+    const b = $("#stageSound");
+    b.classList.toggle("off", !sfx.on);
+    b.setAttribute("aria-label", sfx.on ? "효과음 끄기" : "효과음 켜기");
+  }
+
+  $("#stageNext").addEventListener("click", () => {
+    if (stage.spinning || $("#stageNext").classList.contains("wait")) return;
+    if (stage.idx >= stage.winners.length) { closeStage(); return; }
+    sfx.unlock();
+    spinNext();
+  });
+  $("#stageClose").addEventListener("click", closeStage);
+  $("#stageSound").addEventListener("click", () => { sfx.toggle(); syncSoundBtn(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#stage").hidden) closeStage(); });
 
   $("#drawCopy").addEventListener("click", () => {
     const text = monthOf(drawnFor || state.ym) + " 응모권 추첨 결과\n" +

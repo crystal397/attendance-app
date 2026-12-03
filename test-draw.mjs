@@ -13,12 +13,21 @@ const rnd = (n) => Math.floor(Math.random() * n);
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log("ok -", name); }
 
-test("개근이면 응모권이 배수만큼", () => {
-  assert.deepEqual(ticketsFor(20, 20, 3), { perfect: true, tickets: 60 });
-  assert.deepEqual(ticketsFor(19, 20, 3), { perfect: false, tickets: 19 });
-  assert.deepEqual(ticketsFor(3, 3, 1.5), { perfect: true, tickets: 5 });   // 4.5 → 5
-  assert.deepEqual(ticketsFor(5, 5, 1), { perfect: true, tickets: 5 });
-  assert.deepEqual(ticketsFor(0, 0, 3), { perfect: false, tickets: 0 });   // 인정일이 없으면 개근 아님
+// ticketsFor(P 또는 M 한 날, M 한 날, 인정일, 배수)
+test("M개근이면 응모권이 배수만큼", () => {
+  assert.deepEqual(ticketsFor(20, 20, 20, 3), { perfect: true, mPerfect: true, tickets: 60 });
+  assert.deepEqual(ticketsFor(3, 3, 3, 1.5), { perfect: true, mPerfect: true, tickets: 5 });   // 4.5 → 5
+  assert.deepEqual(ticketsFor(5, 5, 5, 1), { perfect: true, mPerfect: true, tickets: 5 });
+});
+
+test("P가 하루라도 섞인 개근은 ‘개근’이지만 배수 없음", () => {
+  assert.deepEqual(ticketsFor(20, 19, 20, 3), { perfect: true, mPerfect: false, tickets: 20 });
+  assert.deepEqual(ticketsFor(20, 0, 20, 3), { perfect: true, mPerfect: false, tickets: 20 });  // 전부 P
+});
+
+test("개근이 아니면 M만 했어도 배수 없음", () => {
+  assert.deepEqual(ticketsFor(19, 19, 20, 3), { perfect: false, mPerfect: false, tickets: 19 });
+  assert.deepEqual(ticketsFor(0, 0, 0, 3), { perfect: false, mPerfect: false, tickets: 0 });   // 인정일이 없으면 개근 아님
 });
 
 const people = (spec) => spec.map(([name, count, perfect]) => ({ name, count, perfect: !!perfect }));
