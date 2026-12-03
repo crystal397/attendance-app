@@ -173,9 +173,18 @@ table.rtable { width: max-content; min-width: 100%; font-size: 13px; }
 .rtable td.nm { font-weight: 700; color: var(--ink); }
 .rtable tr.sum > * { background: var(--bg); font-weight: 600; color: var(--ink); }
 .rtable tr.total > * { background: var(--line); font-weight: 700; color: var(--ink); }
-.rtable tr.total td { text-align: left; padding-left: 16px; }
 .rtable tr.sum .no, .rtable tr.total .no { background: var(--bg); }
 .rtable tr.total .no { background: var(--line); }
+.rsheet-head .imgbtn { height: 36px; padding: 0 14px; font-size: 14px; }
+.rsheet-head .meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imgmodal { position: fixed; inset: 0; z-index: 25; background: rgba(5, 12, 16, .6); display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.imgbox { background: var(--surface); border-radius: 16px; padding: 16px; width: min(100%, 960px); max-height: 100%; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.imghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.imghead h3 { font-size: 16px; }
+.imgscroll { overflow: auto; min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: 10px; background: #fff; -webkit-overflow-scrolling: touch; }
+.imgscroll img { display: block; max-width: 100%; height: auto; -webkit-touch-callout: default; }
+.imgscroll.full img { max-width: none; width: auto; }
 .aliaslist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .rbtns { display: flex; gap: 6px; flex: none; align-items: center; }
 .small { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
@@ -452,6 +461,21 @@ html.lock, html.lock body { overflow: hidden; }
   <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
 </nav>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<div id="imgModal" class="imgmodal" role="dialog" aria-modal="true" aria-labelledby="imgModalTitle" hidden>
+  <div class="imgbox">
+    <div class="imghead">
+      <h3 id="imgModalTitle">명단 이미지</h3>
+      <button type="button" class="small" id="imgClose">닫기</button>
+    </div>
+    <p class="sub">아이폰은 이미지를 <b>길게 눌러 ‘사진 앱에 저장’</b>을 고르면 앨범에 저장돼요. 이미지를 누르면 원래 크기로 볼 수 있어요.</p>
+    <div class="imgscroll" id="imgScroll"><img id="imgPreview" alt="팀별 회원 명단 표 이미지"></div>
+    <div class="actions">
+      <button type="button" class="btn secondary" id="imgShare" hidden>공유</button>
+      <button type="button" class="btn" id="imgDownload">PNG 파일로 받기</button>
+    </div>
+  </div>
+</div>
 
 <div id="stage" class="stage" role="dialog" aria-modal="true" aria-labelledby="stageTitle" hidden>
   <canvas id="confetti" aria-hidden="true"></canvas>
@@ -971,8 +995,7 @@ html.lock, html.lock body { overflow: hidden; }
   function rosterTable(teams, sorted) {
     const by = teams.map((t) => sorted.filter((x) => x.team === t));
     const rows = Math.max(...by.map((l) => l.length));
-    const today = new Date();
-    const asOf = today.getFullYear() + "." + pad(today.getMonth() + 1) + "." + pad(today.getDate()) + ". 기준";
+    const asOf = asOfText();
     const body = [];
     for (let i = 0; i < rows; i++) {
       body.push(el("tr", null, el("th", { class: "no", scope: "row", text: i + 1 }),
@@ -985,12 +1008,163 @@ html.lock, html.lock body { overflow: hidden; }
     body.push(el("tr", { class: "total" }, el("th", { class: "no", scope: "row", text: "총인원" }),
       el("td", { colspan: teams.length * 2, text: sorted.length })));
     return el("div", { class: "rsheet" },
-      el("div", { class: "rsheet-head" }, el("h3", { text: "팀별 회원 명단" }), el("span", { class: "sub", text: teams.length + "팀 · 총 " + sorted.length + "명 · " + asOf })),
+      el("div", { class: "rsheet-head" }, el("h3", { text: "팀별 회원 명단" }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: teams.length + "팀 · 총 " + sorted.length + "명 · " + asOf }),
+          el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장", onclick: openRosterImage }))),
       el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
         el("thead", null, el("tr", null, el("th", { class: "no", scope: "col" }),
           teams.map((t) => el("th", { colspan: 2, scope: "colgroup" }, t, state.teamAlias[t] ? el("small", { text: "(" + state.teamAlias[t] + ")" }) : null)))),
         el("tbody", null, body))));
   }
+
+  function asOfText() {
+    const d = new Date();
+    return d.getFullYear() + "." + pad(d.getMonth() + 1) + "." + pad(d.getDate()) + ". 기준";
+  }
+
+  // 명단 표를 PNG로: 화면의 표와 같은 내용을 캔버스에 직접 그립니다.
+  // 화면 모드와 상관없이 흰 바탕, 2배 해상도. 넓은 표도 가로로 잘리지 않게 전체를 그립니다.
+  async function drawRosterImage() {
+    const teams = teamsOf(state.members), sorted = sortMembers(state.members);
+    const by = teams.map((t) => sorted.filter((x) => x.team === t));
+    const rows = Math.max(...by.map((l) => l.length));
+    try { await document.fonts.ready; } catch (e) {}
+    const FONT = '"IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const C = { ink: "#14212A", muted: "#5B6972", line: "#C9D3DA", head: "#E1ECF1", sum: "#F2F5F7", total: "#DAE1E6", bg: "#FFFFFF" };
+    const font = (w, px) => w + " " + px + "px " + FONT;
+    const S = 2, PAD = 24, NO = 60, ROW = 42, HEAD = 58, TITLE = 60;
+    const g0 = document.createElement("canvas").getContext("2d");
+    const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
+
+    // 지점 칸: 길면 띄어쓰기에서 두 줄로, 그래도 넘치면 글자를 줄입니다.
+    const deptW = Math.round(Math.min(150, Math.max(90, ...sorted.map((p) => wOf(p.dept || "", font(400, 13)) + 22))));
+    const nameW = Math.round(Math.max(76, ...sorted.map((p) => wOf(p.name, font(700, 15)) + 24)));
+    function fitLines(t, max) {
+      for (let px = 13; px >= 9; px--) {
+        const f = font(400, px), words = t.split(/\s+/).filter(Boolean), lines = [];
+        let cur = "";
+        for (const w of words) {
+          const next = cur ? cur + " " + w : w;
+          if (!cur || wOf(next, f) <= max) cur = next; else { lines.push(cur); cur = w; }
+        }
+        if (cur) lines.push(cur);
+        if (lines.length <= 2 && lines.every((l) => wOf(l, f) <= max)) return { f, lines, px };
+      }
+      return { f: font(400, 9), lines: [t], px: 9 };
+    }
+
+    const teamW = deptW + nameW;
+    const tableW = NO + teamW * teams.length;
+    const W = PAD * 2 + tableW, H = PAD * 2 + TITLE + HEAD + ROW * (rows + 2);
+    const cv = document.createElement("canvas");
+    cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d");
+    g.scale(S, S);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    const text = (t, x, y, f, color, align) => { g.font = f; g.fillStyle = color; g.textAlign = align || "center"; g.fillText(String(t), x, y); };
+    const cell = (x, y, w, h, fill) => {
+      if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); }
+      g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
+    };
+
+    // 제목: 팀별 회원 명단 _ 2026.12.03. 기준 (가운데)
+    const t1 = "팀별 회원 명단", t2 = "  _ " + asOfText();
+    const w1 = wOf(t1, font(700, 22)), w2 = wOf(t2, font(400, 13));
+    const tx = PAD + (tableW - w1 - w2) / 2, ty = PAD + TITLE / 2 - 4;
+    text(t1, tx, ty, font(700, 22), C.ink, "left");
+    text(t2, tx + w1, ty + 3, font(400, 13), C.muted, "left");
+
+    let y = PAD + TITLE;
+    const x0 = PAD;
+    // 머리줄: 팀 이름 + (별칭)
+    cell(x0, y, NO, HEAD, C.bg);
+    teams.forEach((t, i) => {
+      const x = x0 + NO + teamW * i, alias = state.teamAlias[t];
+      cell(x, y, teamW, HEAD, C.head);
+      if (alias) {
+        text(t, x + teamW / 2, y + 22, font(700, 17), C.ink);
+        text("(" + alias + ")", x + teamW / 2, y + 41, font(600, 12), C.muted);
+      } else text(t, x + teamW / 2, y + HEAD / 2, font(700, 17), C.ink);
+    });
+    y += HEAD;
+    // 사람 줄
+    for (let r = 0; r < rows; r++) {
+      cell(x0, y, NO, ROW, C.bg);
+      text(r + 1, x0 + NO / 2, y + ROW / 2, font(600, 13), C.muted);
+      by.forEach((l, i) => {
+        const x = x0 + NO + teamW * i, p = l[r];
+        cell(x, y, deptW, ROW, C.bg);
+        cell(x + deptW, y, nameW, ROW, C.bg);
+        if (!p) return;
+        if (p.dept) {
+          const fit = fitLines(p.dept, deptW - 12), lh = fit.px + 3;
+          fit.lines.forEach((ln, k) => text(ln, x + deptW / 2, y + ROW / 2 + (k - (fit.lines.length - 1) / 2) * lh, fit.f, C.muted));
+        }
+        text(p.name, x + deptW + nameW / 2, y + ROW / 2, font(700, 15), C.ink);
+      });
+      y += ROW;
+    }
+    // 인원
+    cell(x0, y, NO, ROW, C.sum);
+    text("인원", x0 + NO / 2, y + ROW / 2, font(700, 13), C.ink);
+    by.forEach((l, i) => { const x = x0 + NO + teamW * i; cell(x, y, teamW, ROW, C.sum); text(l.length, x + teamW / 2, y + ROW / 2, font(700, 15), C.ink); });
+    y += ROW;
+    // 총인원 (가운데)
+    cell(x0, y, NO, ROW, C.total);
+    text("총인원", x0 + NO / 2, y + ROW / 2, font(700, 13), C.ink);
+    cell(x0 + NO, y, teamW * teams.length, ROW, C.total);
+    text(sorted.length, x0 + NO + teamW * teams.length / 2, y + ROW / 2, font(700, 15), C.ink);
+
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
+  }
+
+  let imgUrl = "", imgBlob = null;
+  async function openRosterImage(ev) {
+    const btn = ev && ev.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      imgBlob = await drawRosterImage();
+      if (imgUrl) URL.revokeObjectURL(imgUrl);
+      imgUrl = URL.createObjectURL(imgBlob);
+      $("#imgPreview").src = imgUrl;
+      $("#imgScroll").classList.remove("full");
+      const file = new File([imgBlob], rosterFileName(), { type: "image/png" });
+      let canShare = false;
+      try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+      $("#imgShare").hidden = !canShare;
+      $("#imgModal").hidden = false;
+      document.documentElement.classList.add("lock");
+      $("#imgClose").focus({ preventScroll: true });
+    } catch (e) { toast(errMsg(e)); }
+    if (btn) btn.disabled = false;
+  }
+  function rosterFileName() {
+    const d = new Date();
+    return "회원명단_" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + ".png";
+  }
+  function closeRosterImage() {
+    if ($("#imgModal").hidden) return;
+    $("#imgModal").hidden = true;
+    document.documentElement.classList.remove("lock");
+    $("#imgPreview").removeAttribute("src");
+    if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = ""; }
+    imgBlob = null;
+  }
+  $("#imgClose").addEventListener("click", closeRosterImage);
+  $("#imgModal").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) closeRosterImage(); });
+  $("#imgPreview").addEventListener("click", () => $("#imgScroll").classList.toggle("full"));
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeRosterImage(); });
+  $("#imgDownload").addEventListener("click", () => {
+    if (!imgUrl) return;
+    const a = el("a", { href: imgUrl, download: rosterFileName() });
+    document.body.append(a); a.click(); a.remove();
+  });
+  $("#imgShare").addEventListener("click", async () => {
+    if (!imgBlob) return;
+    try { await navigator.share({ files: [new File([imgBlob], rosterFileName(), { type: "image/png" })] }); }
+    catch (e) { if (e && e.name !== "AbortError") toast("공유가 막혔어요. 이미지를 길게 눌러 저장하거나 PNG 파일로 받아주세요."); }
+  });
 
   function renderAliasForm(teams) {
     const list = $("#aliasList");
