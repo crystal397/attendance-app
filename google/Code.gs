@@ -3,7 +3,8 @@
  *
  * 시트 구성 (setup()이 만들어 줍니다)
  *   명단      ID | 팀 | 부서 | 이름 | 역할 | 순서
- *   설정      항목 | 값 | 설명   (관리자PIN, 팀원A점수, 팀장A감점, B점수)
+ *   설정      항목 | 값 | 설명   (관리자PIN, 팀원A점수, 팀장A감점, B점수, 개근배수, 당첨제외개월)
+ *   추첨기록  추첨 시각 | 월 | 당첨자 | 전체 응모권 | 참가자 수 | 당첨자ID | 개근자 수
  *   팀PIN     팀 | PIN
  *   휴일      날짜(yyyy-MM-dd) | 메모
  *   출석_yyyy-MM   ID | 팀 | 이름 | 평일 날짜 칸들 (값: P, M, PW, MW, W)
@@ -20,6 +21,9 @@ const SHEET = { members: '명단', settings: '설정', pins: '팀PIN', holidays:
 const TZ = 'Asia/Seoul';
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const DEFAULT_POINTS = { aMember: 3, aLeader: -5, b: 1 };
+const DEFAULT_DRAW = { perfectMul: 1, excludeMonths: 1 };
+const DRAW_SHEET = '추첨기록';
+const DRAW_HEADER = ['추첨 시각', '월', '당첨자', '전체 응모권', '참가자 수', '당첨자ID', '개근자 수'];
 
 // ---------------------------------------------------------------- 웹앱 진입
 
@@ -54,6 +58,8 @@ function setup() {
   if (s['팀장A감점'] === undefined || s['팀장A감점'] === '') setSetting_('팀장A감점', DEFAULT_POINTS.aLeader, '팀장이 평일에 P, M 둘 다 안 한 날 하루 점수');
   if (s['B점수'] === undefined || s['B점수'] === '') setSetting_('B점수', DEFAULT_POINTS.b, '수요일 W를 한 사람 1회 점수 (팀장 포함)');
   if (s['시작일'] === undefined) setSetting_('시작일', '', '이 날짜 전은 점수에서 뺍니다. 예: 2026-11-12. 비우면 처음부터 계산.');
+  if (s['개근배수'] === undefined || s['개근배수'] === '') setSetting_('개근배수', DEFAULT_DRAW.perfectMul, '점수 인정일에 하루도 빠짐없이 P 또는 M을 한 사람의 응모권 배수. 1이면 가중치 없음.');
+  if (s['당첨제외개월'] === undefined || s['당첨제외개월'] === '') setSetting_('당첨제외개월', DEFAULT_DRAW.excludeMonths, '최근 몇 달의 당첨자를 추첨에서 뺄지. 1이면 직전 달만, 0이면 빼지 않음.');
   if (s['PIN사용'] === undefined || s['PIN사용'] === '') setSetting_('PIN사용', '아니오', '아니오: 시트 주인만 PIN 없이 관리자로 씀(배포 액세스 ‘나만’). 예: 팀장은 팀 PIN, 관리자는 관리자 PIN으로 씀(배포 액세스 ‘모든 사용자’).');
 
   // 빈 기본 시트 정리
@@ -85,6 +91,7 @@ function getState(ym) {
   });
   const pinMode = pinMode_();
   const settings = getSettings_();
+  const drawCfg = drawCfg_(settings);
   return {
     members: members,
     att: readMonth_(ym),
@@ -93,6 +100,9 @@ function getState(ym) {
     holidays: readHolidays_(),
     pinMode: pinMode,
     owner: pinMode ? false : isOwner_(),
+    drawCfg: drawCfg,
+    draws: readDraws_(ym),
+    pastWinners: pastWinners_(ym, drawCfg.excludeMonths),
   };
 }
 
@@ -199,16 +209,29 @@ function toggleHoliday(pin, ym, dd) {
   });
 }
 
-/** 추첨 결과를 ‘추첨기록’ 시트에 한 줄 남깁니다. */
-function saveDraw(pin, ym, winners, totalTickets, people) {
+/**
+ * 추첨 결과를 ‘추첨기록’ 시트에 한 줄 남기고, 그 달 기록 목록을 돌려줍니다.
+ * winners: [{id, label: '이름 (팀)'}]
+ */
+function saveDraw(pin, ym, winners, totalTickets, people, perfectCount) {
   requireAdmin_(pin);
   checkYm_(ym);
-  const list = (Array.isArray(winners) ? winners : []).map(function (w) { return String(w).slice(0, 60); });
+  const list = (Array.isArray(winners) ? winners : []).map(function (w) {
+    return { id: String((w && w.id) || '').slice(0, 20), label: String((w && w.label) || '').slice(0, 60) };
+  });
+  if (!list.length) throw new Error('당첨자가 없어요.');
   return withLock_(function () {
-    const sh = ensureSheet_('추첨기록', ['추첨 시각', '월', '당첨자', '전체 응모권', '참가자 수']);
-    sh.appendRow([Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'), ym, list.join(', '), Number(totalTickets) || 0, Number(people) || 0]);
-    sh.getRange(sh.getLastRow(), 2).setNumberFormat('@').setValue(ym);
-    return true;
+    const sh = drawSheet_(true);
+    const row = [
+      Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'), ym,
+      list.map(function (w) { return w.label; }).join(', '),
+      String(Number(totalTickets) || 0), String(Number(people) || 0),
+      list.map(function (w) { return w.id; }).join(','),
+      String(Number(perfectCount) || 0),
+    ];
+    // 날짜·월이 시트에서 날짜로 바뀌지 않게 글자 서식으로 씁니다.
+    sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+    return readDraws_(ym);
   });
 }
 
@@ -487,6 +510,73 @@ function points_(s) {
     aLeader: num(s['팀장A감점'], DEFAULT_POINTS.aLeader),
     b: num(s['B점수'], DEFAULT_POINTS.b),
   };
+}
+
+function drawCfg_(s) {
+  let mul = Number(s['개근배수']);
+  if (s['개근배수'] === undefined || s['개근배수'] === '' || !isFinite(mul) || mul < 1) mul = DEFAULT_DRAW.perfectMul;
+  let ex = Number(s['당첨제외개월']);
+  if (s['당첨제외개월'] === undefined || s['당첨제외개월'] === '' || !isFinite(ex) || ex < 0) ex = DEFAULT_DRAW.excludeMonths;
+  return { perfectMul: mul, excludeMonths: Math.min(24, Math.floor(ex)) };
+}
+
+// ---------------------------------------------------------------- 내부: 추첨기록
+
+/** 추첨기록 시트. 예전 5열짜리 시트면 새 열 제목을 붙입니다. */
+function drawSheet_(create) {
+  let sh = SpreadsheetApp.getActive().getSheetByName(DRAW_SHEET);
+  if (!sh) {
+    if (!create) return null;
+    sh = ensureSheet_(DRAW_SHEET, DRAW_HEADER);
+  }
+  if (create && sh.getLastColumn() < DRAW_HEADER.length) {
+    sh.getRange(1, 1, 1, DRAW_HEADER.length).setValues([DRAW_HEADER]).setFontWeight('bold');
+  }
+  return sh;
+}
+
+/** 추첨기록 전체를 시트 순서(오래된 것부터)대로 읽습니다. */
+function readDrawRows_() {
+  const sh = drawSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, DRAW_HEADER.length).getValues();
+  return vals.map(function (v) {
+    const time = v[0] instanceof Date ? Utilities.formatDate(v[0], TZ, 'yyyy-MM-dd HH:mm:ss') : String(v[0] || '').trim();
+    const ym = v[1] instanceof Date ? Utilities.formatDate(v[1], TZ, 'yyyy-MM') : String(v[1] || '').trim();
+    const labels = String(v[2] || '').split(/\s*,\s*/).filter(String);
+    const ids = String(v[5] || '').split(',').map(function (x) { return x.trim(); });
+    return { time: time, ym: ym, labels: labels, ids: ids, tickets: Number(v[3]) || 0, people: Number(v[4]) || 0 };
+  }).filter(function (r) { return /^\d{4}-\d{2}$/.test(r.ym) && r.labels.length; });
+}
+
+/** 그 달 추첨기록, 최근 것부터. */
+function readDraws_(ym) {
+  return readDrawRows_().filter(function (r) { return r.ym === ym; }).reverse().map(function (r) {
+    return { time: r.time, winners: r.labels, tickets: r.tickets, people: r.people };
+  });
+}
+
+/**
+ * 직전 months개월의 당첨자. 한 달에 여러 번 뽑았으면 그 달 마지막 추첨만 봅니다.
+ * 예전 기록에는 ID가 없어서 label(‘이름 (팀)’)로도 맞춥니다.
+ */
+function pastWinners_(ym, months) {
+  if (!months) return [];
+  const want = {};
+  for (let k = 1; k <= months; k++) want[shiftYm_(ym, -k)] = true;
+  const lastOf = {};
+  readDrawRows_().forEach(function (r) { if (want[r.ym]) lastOf[r.ym] = r; });
+  const out = [];
+  Object.keys(lastOf).forEach(function (m) {
+    const r = lastOf[m];
+    r.labels.forEach(function (label, i) { out.push({ ym: m, id: r.ids[i] || '', label: label }); });
+  });
+  return out;
+}
+
+function shiftYm_(ym, k) {
+  const d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1 + k, 1);
+  return d.getFullYear() + '-' + pad_(d.getMonth() + 1);
 }
 
 // ---------------------------------------------------------------- 내부: 도우미

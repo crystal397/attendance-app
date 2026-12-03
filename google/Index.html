@@ -161,7 +161,7 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .preview .names { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 
 /* 추첨 */
-.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
 .stat .t { font-size: 12px; color: var(--muted); }
 .stat .v { font-family: var(--mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
@@ -173,6 +173,9 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .trow .barwrap { min-width: 0; height: 8px; border-radius: 4px; background: var(--bg); }
 .trow .bar { height: 8px; border-radius: 4px; background: var(--accent); }
 .trow .tc { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trow .tc .badge { margin-right: 6px; font-family: var(--font); }
+.trow.out .tn, .trow.out .barwrap { opacity: .45; }
+.trow.out .tn { text-decoration: line-through; text-decoration-color: var(--muted); }
 .drawctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .drawctl label.num { width: 7em; }
 .drawctl .chk { flex-direction: row; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); min-height: 44px; }
@@ -180,8 +183,19 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .winner { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); font-size: 18px; font-weight: 700; animation: pop .35s ease-out; }
 .winner .no { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); min-width: 3.5em; }
 .winner small { font-weight: 400; font-size: 13px; color: var(--muted); }
+.winner .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.winner .badge { font-size: 12px; background: var(--surface); }
+.winner.spin { animation: none; background: var(--surface); border: 1px dashed var(--line); }
+.winner.spin .nm { color: var(--muted); }
+.winner.landed { animation: pop .35s ease-out; }
 @keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .winner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .winner, .winner.landed { animation: none; } }
+.drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
+.lrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.lrow:last-child { border-bottom: 0; }
+.lrow .lt { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow .lw { overflow-wrap: anywhere; }
 
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .tabbar button { height: 58px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
@@ -282,12 +296,14 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
       <div><h2>응모권 추첨</h2><p class="sub" id="drawSub"></p></div>
       <div class="cards">
         <div class="stat"><div class="t">참가자</div><div class="v" id="drawPeople">0</div></div>
-        <div class="stat"><div class="t">전체 응모권</div><div class="v" id="drawTotal">0</div></div>
+        <div class="stat"><div class="t">참여일 합계</div><div class="v" id="drawTotal">0</div></div>
+        <div class="stat"><div class="t">개근자</div><div class="v" id="drawPerfect">0</div></div>
       </div>
       <form id="drawForm" class="panel" hidden>
         <div class="drawctl">
           <label for="drawN" class="num">당첨자 수<input id="drawN" type="number" min="1" step="1" value="3" inputmode="numeric"></label>
           <label for="drawDup" class="chk"><input id="drawDup" type="checkbox"> 한 사람이 여러 번 당첨 가능</label>
+          <label for="drawExcl" class="chk" id="drawExclWrap"><input id="drawExcl" type="checkbox" checked> <span id="drawExclText">지난 달 당첨자 제외</span></label>
         </div>
         <div class="actions left">
           <button class="btn" type="submit" id="drawBtn">추첨하기</button>
@@ -296,6 +312,7 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
         <div id="drawResult" class="stack"></div>
       </form>
       <div id="ticketList"></div>
+      <div id="drawLog"></div>
     </section>
 
     <section id="view-roster" hidden>
@@ -376,6 +393,7 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
     tab: loadPref("tab", "check"),
     members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
     startDate: "",
+    drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [],
     loaded: false, error: "", auth: loadAuth(), pinMode: true, teamPins: null, pinsLoading: false,
     pending: 0, editingId: null, seq: 0,
   };
@@ -475,6 +493,9 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
       state.points = s.points || state.points;
       state.holidays = new Set(s.holidays || []);
       state.startDate = s.startDate || "";
+      state.drawCfg = s.drawCfg || state.drawCfg;
+      state.draws = s.draws || [];
+      state.pastWinners = s.pastWinners || [];
       state.pinMode = s.pinMode !== false;
       if (!state.pinMode) {
         // PIN 없이 쓰는 설정: 시트 주인이면 바로 관리자, 아니면 보기만
@@ -834,45 +855,121 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
   }
 
   // ---------- 응모권 추첨 ----------
+  // <draw-logic> 시트·화면과 상관없는 순수 계산입니다. test-draw.mjs가 이 부분만 떼어 시험합니다.
+  // 개근 = 점수 인정일 전부에 P 또는 M을 한 사람. 개근자 응모권 = 참여일 × 개근배수 (반올림).
+  function ticketsFor(done, totalDays, mul) {
+    const perfect = totalDays > 0 && done === totalDays;
+    return { perfect, tickets: perfect ? Math.max(done, Math.round(done * mul)) : done };
+  }
+  // 응모권 수만큼 이름을 넣은 통에서 한 장 뽑기. rnd(n)은 0 이상 n 미만 정수.
+  function pickIndex(pool, rnd) {
+    let r = rnd(pool.reduce((s, e) => s + e.count, 0)), j = 0;
+    while (r >= pool[j].count) { r -= pool[j].count; j++; }
+    return j;
+  }
+  // entries: [{count, perfect, ...}] (바꾸지 않습니다)
+  // 당첨자 중 개근자가 한 명도 없으면 마지막 자리를 개근자끼리 다시 뽑아 바꿉니다.
+  function drawWinners(entries, k, dup, rnd) {
+    const pool = entries.filter((e) => e.count > 0).map((e) => ({ e, count: e.count }));
+    const winners = [];
+    for (let i = 0; i < k && pool.length; i++) {
+      const j = pickIndex(pool, rnd);
+      winners.push(pool[j].e);
+      if (dup) { if (!--pool[j].count) pool.splice(j, 1); }
+      else pool.splice(j, 1);
+    }
+    let swapped = false;
+    if (winners.length && !winners.some((w) => w.perfect)) {
+      const perfects = entries.filter((e) => e.perfect && e.count > 0).map((e) => ({ e, count: e.count }));
+      if (perfects.length) { winners[winners.length - 1] = perfects[pickIndex(perfects, rnd)].e; swapped = true; }
+    }
+    return { winners, swapped };
+  }
+  // 지난 당첨 기록과 사람 맞추기: ID가 있으면 ID로, ID가 없는 예전 기록은 ‘이름 (팀)’으로.
+  function wonBefore(m, past) {
+    const label = m.name + " (" + m.team + ")";
+    return past.find((p) => (p.id ? p.id === m.id : p.label === label)) || null;
+  }
+  // </draw-logic>
+
   // 점수에 들어가는 날(평일, 휴일·시작일 전·오늘 이후 제외)에 P 또는 M을 한 날 하루 = 응모권 1장
   function ticketList() {
     const { days } = computeScores();
+    const cfg = state.drawCfg;
+    const excl = cfg.excludeMonths > 0 && $("#drawExcl").checked;
     const list = [];
     for (const m of sortMembers(state.members)) {
-      let c = 0;
-      for (const d of days) { const v = getChecks(m.id, d); if (v.includes("P") || v.includes("M")) c++; }
-      if (c) list.push({ m, count: c });
+      let done = 0;
+      for (const d of days) { const v = getChecks(m.id, d); if (v.includes("P") || v.includes("M")) done++; }
+      if (!done) continue;
+      const t = ticketsFor(done, days.length, cfg.perfectMul);
+      const past = excl ? wonBefore(m, state.pastWinners) : null;
+      list.push({ m, done, perfect: t.perfect, tickets: t.tickets, past, count: past ? 0 : t.tickets });
     }
-    list.sort((a, b) => b.count - a.count || a.m.team.localeCompare(b.m.team, "ko") || a.m.name.localeCompare(b.m.name, "ko"));
+    list.sort((a, b) => (a.past ? 1 : 0) - (b.past ? 1 : 0) || b.done - a.done ||
+      a.m.team.localeCompare(b.m.team, "ko") || a.m.name.localeCompare(b.m.name, "ko"));
     return { list, days };
   }
 
-  let drawTimer = null, lastWinners = [], drawnFor = "";
+  const monthOf = (ym) => Number(String(ym).slice(5)) + "월";
+  function shortTime(t) {
+    const x = /^\d{4}-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/.exec(String(t || ""));
+    return x ? Number(x[1]) + "/" + Number(x[2]) + " " + x[3] : String(t || "");
+  }
+
+  let drawRun = 0, lastWinners = [], drawnFor = "";
   function renderDraw() {
     const { m } = ymParts(state.ym);
+    const cfg = state.drawCfg;
     $("#drawForm").hidden = !isAdmin();
+    $("#drawExclWrap").hidden = !(cfg.excludeMonths > 0);
+    $("#drawExclText").textContent = (cfg.excludeMonths === 1 ? "지난 달" : "지난 " + cfg.excludeMonths + "개월") + " 당첨자 제외";
     const box = $("#ticketList");
     box.replaceChildren();
+    renderDrawLog();
     const blank = loadingOrEmpty();
-    if (blank) { $("#drawSub").textContent = ""; $("#drawPeople").textContent = "0"; $("#drawTotal").textContent = "0"; box.append(blank); return; }
+    if (blank) {
+      $("#drawSub").textContent = "";
+      for (const id of ["#drawPeople", "#drawTotal", "#drawPerfect"]) $(id).textContent = "0";
+      box.append(blank); return;
+    }
     const { list, days } = ticketList();
-    const total = list.reduce((s, e) => s + e.count, 0);
-    $("#drawPeople").textContent = list.length;
-    $("#drawTotal").textContent = total;
+    const live = list.filter((e) => e.count > 0);
+    // 응모권 수·확률은 화면에 드러내지 않고 참여일만 보여줍니다.
+    $("#drawPeople").textContent = live.length;
+    $("#drawTotal").textContent = live.reduce((s, e) => s + e.done, 0);
+    $("#drawPerfect").textContent = live.filter((e) => e.perfect).length;
     $("#drawSub").textContent = days.length
-      ? m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · P 또는 M을 한 날 하루 = 응모권 1장"
+      ? m + "월 " + days[0] + "일–" + days[days.length - 1] + "일(" + days.length + "일) · P 또는 M을 한 날이 많을수록 당첨 확률이 높아요"
       : m + "월은 아직 응모권이 없어요";
     if (drawnFor && drawnFor !== state.ym) clearDrawResult();
-    if (!list.length) { box.append(emptyBox("아직 응모권이 없어요", "P나 M을 체크한 날이 생기면 여기에 이름별 응모권 수가 보여요.")); return; }
-    const max = list[0].count;
-    box.append(el("div", { class: "tickets" }, list.map((e) => el("div", { class: "trow" },
+    if (!list.length) { box.append(emptyBox("아직 응모권이 없어요", "P나 M을 체크한 날이 생기면 여기에 이름별 참여일이 보여요.")); return; }
+    const max = Math.max(...list.map((e) => e.done));
+    box.append(el("div", { class: "tickets" }, list.map((e) => el("div", { class: "trow" + (e.past ? " out" : "") },
       el("span", { class: "tn" }, e.m.name, " ", el("small", { text: e.m.team })),
-      el("span", { class: "barwrap" }, el("span", { class: "bar", style: "display:block;width:" + Math.max(3, Math.round(e.count / max * 100)) + "%" })),
-      el("span", { class: "tc", text: e.count + "장 · " + (e.count / total * 100).toFixed(1) + "%" })))));
+      el("span", { class: "barwrap" }, el("span", { class: "bar", style: "display:block;width:" + Math.max(3, Math.round(e.done / max * 100)) + "%" })),
+      el("span", { class: "tc" },
+        e.perfect ? el("span", { class: "badge", text: "개근" }) : null,
+        e.done + "일" + (e.past ? " · " + monthOf(e.past.ym) + " 당첨 제외" : ""))))));
   }
+
+  // 지금 보는 달의 추첨기록 (최근 것부터). 맨 위 = 다음 달 ‘지난 당첨자 제외’에 쓰이는 최종 결과.
+  function renderDrawLog() {
+    const box = $("#drawLog");
+    box.replaceChildren();
+    if (!state.loaded || !state.draws.length) return;
+    const many = state.draws.length > 1;
+    box.append(el("div", { class: "drawlog" },
+      el("h3", { text: monthOf(state.ym) + " 추첨기록" }),
+      state.draws.map((r, i) => el("div", { class: "lrow" },
+        el("div", { class: "lt", text: shortTime(r.time) + (many && i === 0 ? " · 최종" : "") + " · 참가자 " + r.people + "명" }),
+        el("div", { class: "lw", text: r.winners.map((w, j) => (j + 1) + ". " + w).join("   ") })))));
+  }
+
   function clearDrawResult() {
-    if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
-    $("#drawResult").replaceChildren(); $("#drawCopy").hidden = true; lastWinners = []; drawnFor = "";
+    drawRun++;
+    $("#drawResult").replaceChildren(); $("#drawCopy").hidden = true; $("#drawBtn").disabled = false;
+    lastWinners = []; drawnFor = "";
   }
 
   // 치우침 없는 난수 (브라우저 보안 난수)
@@ -882,54 +979,77 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
     return a[0] % n;
   }
 
+  $("#drawExcl").addEventListener("change", () => { if (state.tab === "draw") renderDraw(); });
+
   $("#drawForm").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    if (!isAdmin()) return;
+    if (!isAdmin() || $("#drawBtn").disabled) return;
     const { list } = ticketList();
-    if (!list.length) { toast("응모권이 없어요."); return; }
+    const entries = list.filter((e) => e.count > 0);
+    if (!entries.length) { toast(list.length ? "지난 당첨자를 빼고 나니 남은 응모권이 없어요." : "응모권이 없어요."); return; }
     const k = Number($("#drawN").value), dup = $("#drawDup").checked;
     if (!Number.isInteger(k) || k < 1) { toast("당첨자 수를 1 이상의 정수로 넣어주세요."); return; }
-    const pool = list.map((e) => ({ m: e.m, count: e.count }));
-    let total = pool.reduce((s, e) => s + e.count, 0);
-    const allTickets = total, people = pool.length;
-    if (k > (dup ? total : pool.length)) {
-      toast(dup ? "응모권이 " + total + "장뿐이에요. 당첨자 수를 줄여주세요." : "참가자가 " + pool.length + "명뿐이에요. 당첨자 수를 줄여주세요.");
+    const total = entries.reduce((s, e) => s + e.count, 0), people = entries.length;
+    if (k > (dup ? total : people)) {
+      toast(dup ? "응모권이 모자라요. 당첨자 수를 줄여주세요." : "참가자가 " + people + "명뿐이에요. 당첨자 수를 줄여주세요.");
       return;
     }
-    // 응모권 수만큼 이름을 넣은 통에서 한 장씩 뽑는 것과 같습니다.
-    const winners = [];
-    for (let i = 0; i < k; i++) {
-      let r = randInt(total), j = 0;
-      while (r >= pool[j].count) { r -= pool[j].count; j++; }
-      winners.push(pool[j].m);
-      if (dup) { pool[j].count--; total--; if (!pool[j].count) pool.splice(j, 1); }
-      else { total -= pool[j].count; pool.splice(j, 1); }
-    }
+    const { winners } = drawWinners(entries, k, dup, randInt);
 
     clearDrawResult();
-    lastWinners = winners; drawnFor = state.ym;
+    const run = drawRun, ym = state.ym;
+    lastWinners = winners; drawnFor = ym;
     const btn = $("#drawBtn"); btn.disabled = true;
     const res = $("#drawResult");
-    let idx = 0;
-    const show = () => {
-      const w = winners[idx];
-      res.append(el("div", { class: "winner" }, el("span", { class: "no", text: (idx + 1) + "번째" }), w.name, el("small", { text: w.team })));
-      idx++;
-      if (idx >= winners.length) {
-        if (drawTimer) { clearInterval(drawTimer); drawTimer = null; }
-        $("#drawCopy").hidden = false; btn.disabled = false;
-        api("saveDraw", state.auth.pin, state.ym, winners.map((x) => x.name + " (" + x.team + ")"), allTickets, people)
-          .then(() => toast("추첨 결과를 시트의 ‘추첨기록’에 남겼어요."))
-          .catch(() => toast("추첨은 됐지만 기록을 남기지 못했어요."));
-      }
+    const names = entries.map((e) => e.m.name);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const finish = () => {
+      $("#drawCopy").hidden = false; btn.disabled = false;
+      api("saveDraw", state.auth.pin, ym,
+        winners.map((w) => ({ id: w.m.id, label: w.m.name + " (" + w.m.team + ")" })),
+        total, people, entries.filter((e) => e.perfect).length)
+        .then((draws) => {
+          if (state.ym === ym) { state.draws = draws || []; renderDrawLog(); }
+          toast("추첨 결과를 시트의 ‘추첨기록’에 남겼어요.");
+        })
+        .catch(() => toast("추첨은 됐지만 기록을 남기지 못했어요."));
     };
-    show();
-    if (winners.length > 1) drawTimer = setInterval(show, 900);
+
+    // 한 명씩: 이름이 빠르게 바뀌다가 점점 느려지며 멈춥니다.
+    let idx = 0;
+    const reveal = () => {
+      if (run !== drawRun) return;
+      if (idx >= winners.length) { finish(); return; }
+      const i = idx++, w = winners[i];
+      const nm = el("span", { class: "nm", text: names[0] }), sm = el("small");
+      const row = el("div", { class: "winner spin" }, el("span", { class: "no", text: (i + 1) + "번째" }), nm, sm);
+      res.append(row);
+      const land = () => {
+        nm.textContent = w.m.name; sm.textContent = w.m.team;
+        row.className = "winner landed";
+        if (w.perfect) row.append(el("span", { class: "badge", text: "개근" }));
+        setTimeout(reveal, still ? 0 : 700);
+      };
+      if (still) { land(); return; }
+      let delay = 40, prev = -1;
+      const tick = () => {
+        if (run !== drawRun) return;
+        if (delay > 300) { land(); return; }
+        let j = Math.floor(Math.random() * names.length);
+        if (names.length > 1 && j === prev) j = (j + 1) % names.length;
+        prev = j; nm.textContent = names[j];
+        delay *= 1.13;
+        setTimeout(tick, delay);
+      };
+      tick();
+    };
+    reveal();
   });
 
   $("#drawCopy").addEventListener("click", () => {
-    const { m } = ymParts(drawnFor || state.ym);
-    const text = m + "월 응모권 추첨 결과\n" + lastWinners.map((w, i) => (i + 1) + ". " + w.name + " (" + w.team + ")").join("\n");
+    const text = monthOf(drawnFor || state.ym) + " 응모권 추첨 결과\n" +
+      lastWinners.map((w, i) => (i + 1) + ". " + w.m.name + " (" + w.m.team + ")" + (w.perfect ? " · 개근" : "")).join("\n");
     const done = () => { $("#drawCopy").textContent = "복사됨"; setTimeout(() => { $("#drawCopy").textContent = "결과 복사"; }, 1500); };
     try {
       navigator.clipboard.writeText(text).then(done, () => toast("복사가 막혔어요. 결과를 길게 눌러 복사해 주세요."));
