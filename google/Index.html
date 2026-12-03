@@ -148,6 +148,35 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .rteam { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .rrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rrow:last-child { border-bottom: 0; }
+.teamhead h3 small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+/* 명단: 표 / 카드 전환 */
+.rtoolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--surface); }
+.segbtns button { height: 36px; min-width: 64px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 600; font-size: 14px; }
+.segbtns button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+/* 명단 표: 팀이 열로 나란히 (지점 | 이름). 폰에서는 가로로 밀어 봅니다. */
+.rsheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 0 0; overflow: hidden; }
+/* 넓은 화면에서는 앱 폭(720px)을 넘어 8팀이 한눈에 들어오게 넓힙니다. */
+@media (min-width: 800px) { .rsheet { width: min(calc(100vw - 48px), 1440px); margin-left: calc(50% - min(calc(50vw - 24px), 720px)); } }
+.rsheet-head { padding: 0 14px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rsheet-head h3 { font-size: 16px; }
+.rtable-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); }
+table.rtable { width: max-content; min-width: 100%; font-size: 13px; }
+.rtable th, .rtable td { border: 1px solid var(--line); padding: 6px 8px; text-align: center; white-space: nowrap; height: 36px; }
+.rtable tr > :first-child { border-left: 0; }
+.rtable tr > :last-child { border-right: 0; }
+.rtable thead th { background: var(--accent-soft); color: var(--ink); font-size: 15px; font-weight: 700; line-height: 1.25; height: 52px; min-width: 9.5em; }
+.rtable thead th small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+.rtable .no { position: sticky; left: 0; z-index: 1; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 12px; min-width: 3em; width: 3em; }
+.rtable thead .no { background: var(--surface); }
+.rtable td.dp { color: var(--muted); font-size: 12px; white-space: normal; word-break: keep-all; max-width: 7.5em; line-height: 1.25; }
+.rtable td.nm { font-weight: 700; color: var(--ink); }
+.rtable tr.sum > * { background: var(--bg); font-weight: 600; color: var(--ink); }
+.rtable tr.total > * { background: var(--line); font-weight: 700; color: var(--ink); }
+.rtable tr.total td { text-align: left; padding-left: 16px; }
+.rtable tr.sum .no, .rtable tr.total .no { background: var(--bg); }
+.rtable tr.total .no { background: var(--line); }
+.aliaslist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .rbtns { display: flex; gap: 6px; flex: none; align-items: center; }
 .small { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
 .small.danger { color: var(--neg); border-color: var(--neg); }
@@ -398,6 +427,19 @@ html.lock, html.lock body { overflow: hidden; }
         <div class="actions"><button class="btn" type="button" id="bulkAdd">한 번에 추가</button></div>
       </details>
 
+      <details id="aliasBox" class="panel" hidden>
+        <summary><b>팀 별칭</b></summary>
+        <p class="sub">표 보기에서 팀 이름 아래에 괄호로 보이는 이름이에요(예: 기획팀). 비워 두면 안 보여요. 시트의 ‘팀’ 시트에서 고쳐도 됩니다.</p>
+        <div id="aliasList" class="aliaslist"></div>
+        <div class="actions"><button class="btn" type="button" id="aliasSave">별칭 저장</button></div>
+      </details>
+
+      <div class="rtoolbar" id="rosterBar" hidden>
+        <div class="segbtns" role="group" aria-label="명단 보기 방식">
+          <button type="button" data-rview="table" aria-pressed="true">표</button>
+          <button type="button" data-rview="card" aria-pressed="false">카드</button>
+        </div>
+      </div>
       <div id="rosterList" class="stack"></div>
     </section>
   </main>
@@ -454,7 +496,7 @@ html.lock, html.lock body { overflow: hidden; }
     tab: loadPref("tab", "check"),
     members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
     startDate: "",
-    drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [],
+    drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [], teamAlias: {}, rosterView: loadPref("rosterView", "table"),
     loaded: false, error: "", auth: loadAuth(), pinMode: true, teamPins: null, pinsLoading: false,
     pending: 0, editingId: null, seq: 0,
   };
@@ -557,6 +599,7 @@ html.lock, html.lock body { overflow: hidden; }
       state.drawCfg = s.drawCfg || state.drawCfg;
       state.draws = s.draws || [];
       state.pastWinners = s.pastWinners || [];
+      state.teamAlias = s.teamAlias || {};
       state.pinMode = s.pinMode !== false;
       if (!state.pinMode) {
         // PIN 없이 쓰는 설정: 시트 주인이면 바로 관리자, 아니면 보기만
@@ -892,14 +935,23 @@ html.lock, html.lock body { overflow: hidden; }
 
     const box = $("#rosterList");
     box.replaceChildren();
+    $("#rosterBar").hidden = true;
+    $("#aliasBox").hidden = !admin || !state.members.length;
     if (!state.loaded) { box.append(loadingOrEmpty()); return; }
     if (!state.members.length) {
       box.append(emptyBox("아직 명단이 없어요", admin ? "위에서 한 명씩 추가하거나 ‘여러 명 한 번에 추가’에 붙여넣거나 엑셀을 올리세요." : "관리자가 명단을 등록하면 여기에 보입니다."));
       return;
     }
     const sorted = sortMembers(state.members);
+    $("#rosterBar").hidden = false;
+    for (const b of document.querySelectorAll("[data-rview]")) b.setAttribute("aria-pressed", String(b.dataset.rview === state.rosterView));
+    if (admin) renderAliasForm(teams);
+    if (state.rosterView === "table") { box.append(rosterTable(teams, sorted)); return; }
     for (const t of teams) {
-      const card = el("div", { class: "rteam" }, el("div", { class: "teamhead" }, el("h3", { text: t }), el("span", { class: "tally", text: sorted.filter((x) => x.team === t).length + "명" })));
+      const alias = state.teamAlias[t];
+      const card = el("div", { class: "rteam" }, el("div", { class: "teamhead" },
+        el("h3", null, t, alias ? el("small", { text: alias }) : null),
+        el("span", { class: "tally", text: sorted.filter((x) => x.team === t).length + "명" })));
       for (const p of sorted.filter((x) => x.team === t)) {
         const del = admin ? armButton(el("button", { type: "button", class: "small danger", text: "삭제" }), "삭제", "정말 삭제", async () => {
           try { await api("deleteMember", state.auth.pin, p.id); toast(p.name + " 님을 명단에서 뺐어요."); state.teamPins = null; await load(); }
@@ -914,6 +966,61 @@ html.lock, html.lock body { overflow: hidden; }
       box.append(card);
     }
   }
+
+  // 명단 표: 팀이 열(지점 | 이름), 줄 번호는 팀 안 순서(팀장이 1번). 맨 아래 팀별 인원과 총인원.
+  function rosterTable(teams, sorted) {
+    const by = teams.map((t) => sorted.filter((x) => x.team === t));
+    const rows = Math.max(...by.map((l) => l.length));
+    const today = new Date();
+    const asOf = today.getFullYear() + "." + pad(today.getMonth() + 1) + "." + pad(today.getDate()) + ". 기준";
+    const body = [];
+    for (let i = 0; i < rows; i++) {
+      body.push(el("tr", null, el("th", { class: "no", scope: "row", text: i + 1 }),
+        by.flatMap((l) => l[i]
+          ? [el("td", { class: "dp", text: l[i].dept || "" }), el("td", { class: "nm", text: l[i].name })]
+          : [el("td"), el("td")])));
+    }
+    body.push(el("tr", { class: "sum" }, el("th", { class: "no", scope: "row", text: "인원" }),
+      by.map((l) => el("td", { colspan: 2, text: l.length }))));
+    body.push(el("tr", { class: "total" }, el("th", { class: "no", scope: "row", text: "총인원" }),
+      el("td", { colspan: teams.length * 2, text: sorted.length })));
+    return el("div", { class: "rsheet" },
+      el("div", { class: "rsheet-head" }, el("h3", { text: "팀별 회원 명단" }), el("span", { class: "sub", text: teams.length + "팀 · 총 " + sorted.length + "명 · " + asOf })),
+      el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
+        el("thead", null, el("tr", null, el("th", { class: "no", scope: "col" }),
+          teams.map((t) => el("th", { colspan: 2, scope: "colgroup" }, t, state.teamAlias[t] ? el("small", { text: "(" + state.teamAlias[t] + ")" }) : null)))),
+        el("tbody", null, body))));
+  }
+
+  function renderAliasForm(teams) {
+    const list = $("#aliasList");
+    // 입력 중에 다시 그려져 글자가 사라지지 않도록, 팀 구성이 바뀐 때만 새로 만듭니다.
+    const key = teams.join("|");
+    if (list.dataset.key === key) return;
+    list.dataset.key = key;
+    list.replaceChildren(...teams.map((t, i) => el("label", { for: "alias" + i }, t,
+      el("input", { id: "alias" + i, "data-team": t, value: state.teamAlias[t] || "", maxlength: 40, autocomplete: "off", placeholder: "예: 기획팀" }))));
+  }
+
+  for (const b of document.querySelectorAll("[data-rview]")) {
+    b.addEventListener("click", () => {
+      state.rosterView = b.dataset.rview; savePref("rosterView", state.rosterView); renderRoster();
+    });
+  }
+
+  $("#aliasSave").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const map = {};
+    for (const inp of $("#aliasList").querySelectorAll("input[data-team]")) map[inp.dataset.team] = inp.value.trim();
+    const btn = $("#aliasSave"); btn.disabled = true;
+    try {
+      state.teamAlias = (await api("saveTeamAlias", state.auth.pin, map)) || {};
+      $("#aliasList").dataset.key = "";
+      renderRoster();
+      toast("팀 별칭을 저장했어요.");
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
 
   // ---------- 응모권 추첨 ----------
   // <draw-logic> 시트·화면과 상관없는 순수 계산입니다. test-draw.mjs가 이 부분만 떼어 시험합니다.

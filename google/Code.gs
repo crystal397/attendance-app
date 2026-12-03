@@ -6,6 +6,7 @@
  *   설정      항목 | 값 | 설명   (관리자PIN, 팀원A점수, 팀장A감점, B점수, 개근배수, 당첨제외개월)
  *   추첨기록  추첨 시각 | 월 | 당첨자 | 전체 응모권 | 참가자 수 | 당첨자ID | 개근자 수
  *   팀PIN     팀 | PIN
+ *   팀        팀 | 별칭   (명단 표 보기에서 팀 이름 아래에 보이는 이름. 예: 1팀 | 기획팀)
  *   휴일      날짜(yyyy-MM-dd) | 메모
  *   출석_yyyy-MM   ID | 팀 | 이름 | 평일 날짜 칸들 (값: P, M, PW, MW, W)
  *
@@ -23,6 +24,8 @@ const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const DEFAULT_POINTS = { aMember: 3, aLeader: -5, b: 1 };
 const DEFAULT_DRAW = { perfectMul: 1, excludeMonths: 1 };
 const DRAW_SHEET = '추첨기록';
+const TEAM_SHEET = '팀';
+const TEAM_HEADER = ['팀', '별칭'];
 const DRAW_HEADER = ['추첨 시각', '월', '당첨자', '전체 응모권', '참가자 수', '당첨자ID', '개근자 수'];
 
 // ---------------------------------------------------------------- 웹앱 진입
@@ -48,6 +51,7 @@ function setup() {
   const st = ensureSheet_(SHEET.settings, ['항목', '값', '설명']);
   const pins = ensureSheet_(SHEET.pins, ['팀', 'PIN']);
   pins.getRange('B:B').setNumberFormat('@');
+  ensureSheet_(TEAM_SHEET, TEAM_HEADER);
   const hol = ensureSheet_(SHEET.holidays, ['날짜', '메모']);
   hol.getRange('A:A').setNumberFormat('@');
   st.getRange('B2:B5').setNumberFormat('@');
@@ -103,6 +107,7 @@ function getState(ym) {
     drawCfg: drawCfg,
     draws: readDraws_(ym),
     pastWinners: pastWinners_(ym, drawCfg.excludeMonths),
+    teamAlias: readTeamAlias_(),
   };
 }
 
@@ -191,6 +196,25 @@ function savePoints(pin, pts) {
     }
     const s = getSettings_();
     return { points: points_(s), startDate: dateKey_(s['시작일'] || '') };
+  });
+}
+
+/** 팀 별칭 저장. map = { '1팀': '기획팀', ... }. 빈 별칭은 지웁니다. */
+function saveTeamAlias(pin, map) {
+  requireAdmin_(pin);
+  return withLock_(function () {
+    const cur = readTeamAlias_();
+    Object.keys(map || {}).forEach(function (t) {
+      const team = String(t).trim().slice(0, 40);
+      const alias = String(map[t] == null ? '' : map[t]).trim().slice(0, 40);
+      if (!team) return;
+      if (alias) cur[team] = alias; else delete cur[team];
+    });
+    const sh = ensureSheet_(TEAM_SHEET, TEAM_HEADER);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+    const rows = Object.keys(cur).map(function (t) { return [t, cur[t]]; });
+    if (rows.length) sh.getRange(2, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
+    return cur;
   });
 }
 
@@ -518,6 +542,20 @@ function drawCfg_(s) {
   let ex = Number(s['당첨제외개월']);
   if (s['당첨제외개월'] === undefined || s['당첨제외개월'] === '' || !isFinite(ex) || ex < 0) ex = DEFAULT_DRAW.excludeMonths;
   return { perfectMul: mul, excludeMonths: Math.min(24, Math.floor(ex)) };
+}
+
+// ---------------------------------------------------------------- 내부: 팀 별칭
+
+/** 팀 시트 → { 팀: 별칭 }. 시트가 없으면 빈 값. */
+function readTeamAlias_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TEAM_SHEET);
+  const out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (v) {
+    const t = String(v[0]).trim(), a = String(v[1]).trim();
+    if (t && a) out[t] = a;
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------- 내부: 추첨기록
