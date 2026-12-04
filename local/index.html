@@ -184,6 +184,14 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .csheet .rtable tr.tm .nmc small { display: inline; margin-left: 4px; }
 .csheet .rtable tr.sum .nmc { background: var(--bg); }
 .csheet .rtable tr.total .nmc { background: var(--line); }
+/* 팀별 참여율 요약표: 사람별 표 위, 폭은 내용만큼 */
+.tsum .rtable { width: 100%; }
+.tsum .rtable th, .tsum .rtable td { min-width: 3.2em; }
+.tsum td.tn { font-weight: 700; text-align: left; white-space: nowrap; }
+.tsum td.tn small { margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--muted); }
+.tsum tr.me > td { background: var(--accent-soft); }
+.tsum tr.total > td { background: var(--line); font-weight: 700; }
+@media (min-width: 800px) { .rsheet.csheet.tsum { width: auto; margin-left: 0; } }
 /* 명단: 표 / 카드 전환 */
 .rtoolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--surface); }
@@ -1161,7 +1169,19 @@ html.lock, html.lock body { overflow: hidden; }
       return { team: t, people, sum: addStats(people.map((x) => x.s)) };
     });
     const total = state.team === "all" ? addStats(teams.map((t) => t.sum)) : null;
-    return { baseYm, m, days, title, range, teams, total, size: shown.length };
+    return { baseYm, m, days, title, range, teams, total, size: shown.length, ranking: teamRanking(days) };
+  }
+  // 팀별 참여율 순위. 팀 칩과 상관없이 모든 팀을 비교합니다.
+  // 같은 기간에는 모두 인정일이 같으므로 (팀 A일 합 ÷ 팀 인정일 합) = 팀원 참여율의 평균입니다.
+  function teamRanking(days) {
+    const rate = (s) => (s.aDays ? s.a / s.aDays : -1);
+    const rows = teamsOf(state.members).map((t) => {
+      const people = state.members.filter((x) => x.team === t);
+      return { team: t, size: people.length, s: addStats(people.map((p) => sheetStats(p.id, days))) };
+    }).sort((x, y) => rate(y.s) - rate(x.s));
+    // 참여율이 같으면 같은 순위(1, 2, 2, 4)
+    rows.forEach((r, i) => { r.rank = i && rate(r.s) === rate(rows[i - 1].s) ? rows[i - 1].rank : i + 1; });
+    return { rows, total: addStats(rows.map((r) => r.s)), size: state.members.length };
   }
   // 날짜 칸 하나: 글자, 휴일, 시작일 전, 아직 안 온 날
   function dayCell(x, id) {
@@ -1183,6 +1203,29 @@ html.lock, html.lock body { overflow: hidden; }
         if (state.tab === "check" && state.checkView === "sheet") renderCheck();
       }).catch(() => { delete state.attExtra[ym]; });
     }
+  }
+
+  const RANK_HEADS = ["순위", "팀", "인원", "A일", "참여율", "W율"];
+  const rankCells = (r) => [r.rank, r.team, r.size, r.s.a + "/" + r.s.aDays, pct(r.s.a, r.s.aDays), pct(r.s.w, r.s.wDays)];
+  // 팀별 참여율 요약표. 고른 팀 칩이 있으면 그 줄을 칠해 둡니다.
+  function rankingCard(plan) {
+    const rk = plan.ranking, title = plan.title.replace(/출석$/, "") + "팀별 참여율";
+    const td = (v, i) => el("td", { class: i === 1 ? "tn" : "st" + (i >= 4 ? " rate" : ""), text: String(v) });
+    const rows = rk.rows.map((r) => {
+      const alias = state.teamAlias[r.team];
+      const cells = rankCells(r).map(td);
+      if (alias) cells[1].append(el("small", { text: alias }));
+      return el("tr", { class: r.team === state.team ? "me" : "" }, cells);
+    });
+    const tot = el("tr", { class: "total" }, ["", "전체", rk.size, rk.total.a + "/" + rk.total.aDays, pct(rk.total.a, rk.total.aDays), pct(rk.total.w, rk.total.wDays)].map(td));
+    return el("div", { class: "rsheet csheet tsum" },
+      el("div", { class: "rsheet-head" }, el("h3", { text: title }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: "참여율 = 팀원 참여율 평균 · " + asOfText() }),
+          el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장",
+            onclick: (ev) => openImage(ev, drawRankingImage, fileStamp("팀참여율_" + plan.title.replace(/\s|출석/g, "")), "팀별 참여율 이미지", title + " 이미지") }))),
+      el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
+        el("thead", null, el("tr", null, RANK_HEADS.map((h) => el("th", { scope: "col", class: "stc", text: h })))),
+        el("tbody", null, rows, tot))));
   }
 
   function renderSheet() {
@@ -1217,6 +1260,7 @@ html.lock, html.lock body { overflow: hidden; }
     }
     if (plan.total) body.push(el("tr", { class: "total" }, el("th", { class: "nmc", scope: "row" }, "전체 계", el("small", { text: plan.size + "명" })), el("td", { colspan: plan.days.length }), statTds(plan.total)));
     const teamName = state.team === "all" ? "" : state.team;
+    list.append(rankingCard(plan));
     list.append(el("div", { class: "rsheet csheet" },
       el("div", { class: "rsheet-head" }, el("h3", { text: plan.title + (teamName ? " · " + teamName : "") }),
         el("div", { class: "meta" }, el("span", { class: "sub", text: (teamName ? teamName + " " : "전체 ") + plan.size + "명 · " + asOfText() }),
@@ -1356,6 +1400,54 @@ html.lock, html.lock body { overflow: hidden; }
       cell(xd, y, daysW, ROW, C.total);
       stats(plan.total, y, C.total, true);
     }
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
+  }
+
+  // 팀별 참여율 요약표만 PNG로(단톡방 공유용). 출석 표 이미지와 같은 색과 글꼴.
+  async function drawRankingImage() {
+    const plan = sheetPlan(), rk = plan.ranking;
+    try { await document.fonts.ready; } catch (e) {}
+    const FONT = '-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const C = { ink: "#14212A", muted: "#5B6972", line: "#C9D3DA", head: "#E1ECF1", total: "#DAE1E6", bg: "#FFFFFF" };
+    const font = (w, px) => w + " " + px + "px " + FONT;
+    const S = 2, PAD = 24, ROW = 38, HEAD = 40, TITLE = 70;
+    const g0 = document.createElement("canvas").getContext("2d");
+    const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
+    const teamLabel = (r) => r.team + (state.teamAlias[r.team] ? " (" + state.teamAlias[r.team] + ")" : "");
+    const teamW = Math.round(Math.max(90, ...rk.rows.map((r) => wOf(teamLabel(r), font(700, 14)) + 24)));
+    const COLW = [52, teamW, 56, 76, 72, 64];
+    const tableW = COLW.reduce((a, b) => a + b, 0);
+    const title = plan.title.replace(/출석$/, "") + "팀별 참여율", sub = plan.range + " _ " + asOfText();
+    const W = PAD * 2 + Math.max(tableW, wOf(title, font(700, 22)), wOf(sub, font(400, 13)));
+    const H = PAD * 2 + TITLE + HEAD + ROW * (rk.rows.length + 1);
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil(W * S); cv.height = H * S;
+    const g = cv.getContext("2d");
+    g.scale(S, S);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    const text = (t, x, y, f, color, align) => { g.font = f; g.fillStyle = color; g.textAlign = align || "center"; g.fillText(String(t), x, y); };
+    const row = (vals, y, h, fill, weights) => {
+      let x = PAD + (W - PAD * 2 - tableW) / 2;
+      vals.forEach((v, i) => {
+        g.fillStyle = fill; g.fillRect(x, y, COLW[i], h);
+        g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, COLW[i], h);
+        text(v, x + COLW[i] / 2, y + h / 2, font(weights[i], 14), C.ink);
+        x += COLW[i];
+      });
+    };
+    text(title, W / 2, PAD + 20, font(700, 22), C.ink);
+    text(sub, W / 2, PAD + 48, font(400, 13), C.muted);
+    let y = PAD + TITLE;
+    row(RANK_HEADS, y, HEAD, C.head, RANK_HEADS.map(() => 700));
+    y += HEAD;
+    const wts = [700, 700, 500, 500, 700, 700];
+    for (const r of rk.rows) {
+      const v = rankCells(r); v[1] = teamLabel(r);
+      row(v, y, ROW, C.bg, wts);
+      y += ROW;
+    }
+    row(["", "전체", rk.size, rk.total.a + "/" + rk.total.aDays, pct(rk.total.a, rk.total.aDays), pct(rk.total.w, rk.total.wDays)], y, ROW, C.total, wts);
     return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
   }
 
