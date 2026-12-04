@@ -161,6 +161,29 @@ textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var
 .team.total .teamhead { border-bottom: 0; }
 .team.total .tally { color: var(--ink); font-weight: 600; }
 .teamhead h3 small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+/* 출석 표: 사람 × 날짜, 오른쪽에 계와 참여율 */
+.sheetnav { display: flex; align-items: center; gap: 4px; flex: none; }
+.sheetnav .segbtns button { min-width: 48px; padding: 0 10px; }
+.csheet { width: auto; margin-left: 0; }
+@media (min-width: 800px) { .rsheet.csheet { width: min(calc(100vw - 48px), 1440px); margin-left: calc(50% - min(calc(50vw - 24px), 720px)); } }
+.csheet .rtable th, .csheet .rtable td { padding: 4px 6px; height: 34px; min-width: 2.3em; font-size: 12px; }
+.csheet .rtable thead th { font-size: 12px; height: 44px; min-width: 2.3em; font-weight: 700; }
+.csheet .rtable thead th small { font-size: 10px; }
+.csheet .rtable thead th.wed small { color: var(--w); }
+.csheet .rtable .nmc { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; min-width: 6.8em; max-width: 9em; white-space: normal; word-break: keep-all; line-height: 1.25; font-weight: 700; font-size: 13px; }
+.csheet .rtable .nmc small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.csheet .rtable .nmc .badge { margin-left: 4px; font-size: 10px; padding: 0 5px; }
+.csheet .rtable thead .nmc { background: var(--accent-soft); }
+.csheet td.dc { font-family: var(--mono); font-weight: 700; }
+.csheet td.dc .P { color: var(--p); } .csheet td.dc .M { color: var(--m); } .csheet td.dc .W { color: var(--w); }
+.csheet td.off { background: var(--bg); color: var(--off); font-weight: 400; font-family: var(--font); font-size: 11px; }
+.csheet td.st { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.csheet td.st.rate { font-weight: 700; }
+.csheet th.stc { background: var(--accent-soft); }
+.csheet .rtable tr.tm > * { background: var(--accent-soft); font-weight: 700; text-align: left; font-size: 13px; }
+.csheet .rtable tr.tm .nmc small { display: inline; margin-left: 4px; }
+.csheet .rtable tr.sum .nmc { background: var(--bg); }
+.csheet .rtable tr.total .nmc { background: var(--line); }
 /* 명단: 표 / 카드 전환 */
 .rtoolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--surface); }
@@ -379,7 +402,24 @@ html.lock, html.lock body { overflow: hidden; }
     </div>
 
     <section id="view-check">
-      <div class="dayhead">
+      <div class="rtoolbar">
+        <div class="segbtns" role="group" aria-label="출석 보기 방식">
+          <button type="button" data-cview="tick" aria-pressed="true">체크</button>
+          <button type="button" data-cview="sheet" aria-pressed="false">표</button>
+        </div>
+      </div>
+      <div class="dayhead" id="sheetHead" hidden>
+        <div><h2 id="sheetTitle"></h2><p id="sheetSub" class="sub"></p></div>
+        <div class="sheetnav">
+          <button type="button" id="prevW" class="iconbtn" aria-label="이전">‹</button>
+          <div class="segbtns" role="group" aria-label="표 기간">
+            <button type="button" data-speriod="week" aria-pressed="true">주</button>
+            <button type="button" data-speriod="month" aria-pressed="false">월</button>
+          </div>
+          <button type="button" id="nextW" class="iconbtn" aria-label="다음">›</button>
+        </div>
+      </div>
+      <div class="dayhead" id="dayHead">
         <div><h2 id="dayTitle"></h2><p id="daySub" class="sub"></p></div>
         <button id="holidayBtn" class="ghost" type="button" hidden></button>
       </div>
@@ -603,6 +643,7 @@ html.lock, html.lock body { overflow: hidden; }
     members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
     startDate: "",
     drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [], teamAlias: {}, rosterView: loadPref("rosterView", "table"),
+    checkView: loadPref("checkView", "tick"), sheetPeriod: loadPref("sheetPeriod", "week"), attExtra: {},
     loaded: false, error: "", lastBackup: "",
     pending: 0, editingId: null, seq: 0,
     fruits: [], fruitExc: [], fruitEditId: null,
@@ -707,6 +748,7 @@ html.lock, html.lock body { overflow: hidden; }
       state.fruits = s.fruits || [];
       state.fruitExc = s.fruitExceptions || [];
       state.lastBackup = s.lastBackup || "";
+      state.attExtra = {};
       state.loaded = true; state.error = "";
     } catch (e) {
       if (seq !== state.seq) return;
@@ -942,7 +984,7 @@ html.lock, html.lock body { overflow: hidden; }
   let lastStripKey = "";
   function renderDays() {
     const box = $("#days");
-    box.hidden = state.tab !== "check";
+    box.hidden = state.tab !== "check" || state.checkView === "sheet";
     if (box.hidden) return;
     box.replaceChildren();
     const ym = state.ym;
@@ -989,6 +1031,11 @@ html.lock, html.lock body { overflow: hidden; }
   }
 
   function renderCheck() {
+    const sheet = state.checkView === "sheet";
+    for (const b of document.querySelectorAll("[data-cview]")) b.setAttribute("aria-pressed", String(b.dataset.cview === state.checkView));
+    $("#dayHead").hidden = sheet;
+    $("#sheetHead").hidden = !sheet;
+    if (sheet) { renderTeamChips(); renderSheet(); return; }
     const ym = state.ym, d = state.day, w = wday(ym, d);
     const { m } = ymParts(ym);
     $("#dayTitle").textContent = m + "월 " + d + "일 (" + WD[w] + ")";
@@ -1006,15 +1053,7 @@ html.lock, html.lock body { overflow: hidden; }
     hb.hidden = !(isAdmin() && w >= 1 && w <= 5 && !pre);
     hb.textContent = isHoliday(ym, d) ? "휴일 해제" : "휴일로 지정";
 
-    const teams = teamsOf(state.members);
-    if (state.team !== "all" && !teams.includes(state.team)) state.team = "all";
-    const chips = $("#teamChips");
-    chips.replaceChildren();
-    chips.hidden = teams.length < 2;
-    for (const t of ["all", ...teams]) {
-      chips.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.team === t), text: t === "all" ? "전체" : t,
-        onclick: () => { state.team = t; savePref("team", t); renderCheck(); } }));
-    }
+    renderTeamChips();
 
     const list = $("#checkList");
     list.replaceChildren();
@@ -1050,6 +1089,274 @@ html.lock, html.lock body { overflow: hidden; }
       }
       list.append(card);
     }
+  }
+
+  function renderTeamChips() {
+    const teams = teamsOf(state.members);
+    if (state.team !== "all" && !teams.includes(state.team)) state.team = "all";
+    const chips = $("#teamChips");
+    chips.replaceChildren();
+    chips.hidden = teams.length < 2;
+    for (const t of ["all", ...teams]) {
+      chips.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.team === t), text: t === "all" ? "전체" : t,
+        onclick: () => { state.team = t; savePref("team", t); renderCheck(); } }));
+    }
+  }
+
+  // ---------- 출석 표 (주 / 월) ----------
+  // <sheet-logic> 화면과 상관없는 계산입니다. 날짜는 {ym, d}로 다뤄서 달을 넘는 주도 한 주로 봅니다.
+  function dateOf(ym, d) { const { y, m } = ymParts(ym); return new Date(y, m - 1, d); }
+  function ymOf(dt) { return dt.getFullYear() + "-" + pad(dt.getMonth() + 1); }
+  // 그 날이 든 주(월~금). 주말이면 그 주. 이름은 목요일이 든 달의 n번째 주(예: 11/30~12/4 → 12월 1주).
+  function weekAt(ym, day) {
+    const dt = dateOf(ym, day), mon = new Date(dt);
+    mon.setDate(dt.getDate() - (dt.getDay() + 6) % 7);
+    const at = (k) => { const x = new Date(mon); x.setDate(mon.getDate() + k); return x; };
+    const thu = at(3);
+    return { days: [0, 1, 2, 3, 4].map((k) => ({ ym: ymOf(at(k)), d: at(k).getDate() })), ym: ymOf(thu), no: Math.ceil(thu.getDate() / 7), thu };
+  }
+  function monthDays(ym) {
+    const out = [];
+    for (let d = 1; d <= dim(ym); d++) { const w = wday(ym, d); if (w >= 1 && w <= 5) out.push({ ym, d }); }
+    return out;
+  }
+  // 지금 보는 달이 아닌 날(달을 넘는 주)은 따로 불러 둔 그 달 출석에서 찾습니다.
+  function checksAt(ym, id, d) {
+    if (ym === state.ym) return getChecks(id, d);
+    const a = state.attExtra[ym];
+    return (a && a[id] && a[id][pad(d)]) || "";
+  }
+  // 사람 한 명의 기간 통계. 점수 인정일(평일, 휴일·시작일 전·오늘 이후 제외)만 셉니다.
+  function sheetStats(id, days) {
+    const ok = days.filter((x) => isWorkday(x.ym, x.d) && !isFuture(x.ym, x.d));
+    let p = 0, m = 0, w = 0, a = 0, wDays = 0;
+    for (const x of ok) {
+      const c = checksAt(x.ym, id, x.d), wed = wday(x.ym, x.d) === 3;
+      if (c.includes("P")) p++;
+      if (c.includes("M")) m++;
+      if (c.includes("P") || c.includes("M")) a++;
+      if (wed) { wDays++; if (c.includes("W")) w++; }
+    }
+    return { p, m, w, a, aDays: ok.length, wDays };
+  }
+  function addStats(list) {
+    return list.reduce((s, x) => ({ p: s.p + x.p, m: s.m + x.m, w: s.w + x.w, a: s.a + x.a, aDays: s.aDays + x.aDays, wDays: s.wDays + x.wDays }),
+      { p: 0, m: 0, w: 0, a: 0, aDays: 0, wDays: 0 });
+  }
+  const pct = (n, d) => (d ? Math.round(n / d * 100) + "%" : "–");
+  // </sheet-logic>
+
+  const dayLabel = (x, baseYm) => (x.ym === baseYm ? String(x.d) : ymParts(x.ym).m + "/" + x.d);
+  function sheetPlan() {
+    const week = state.sheetPeriod === "week";
+    const wk = week ? weekAt(state.ym, state.day) : null;
+    const baseYm = week ? wk.ym : state.ym, { m } = ymParts(baseYm);
+    const days = week ? wk.days : monthDays(state.ym);
+    const title = week ? m + "월 " + wk.no + "주 출석" : m + "월 출석";
+    const md = (x) => ymParts(x.ym).m + "/" + x.d + "(" + WD[wday(x.ym, x.d)] + ")";
+    const range = days.length ? md(days[0]) + " ~ " + md(days[days.length - 1]) : "";
+    const shown = sortMembers(state.members).filter((x) => state.team === "all" || x.team === state.team);
+    const teams = teamsOf(shown).map((t) => {
+      const people = shown.filter((x) => x.team === t).map((p) => ({ p, s: sheetStats(p.id, days) }));
+      return { team: t, people, sum: addStats(people.map((x) => x.s)) };
+    });
+    const total = state.team === "all" ? addStats(teams.map((t) => t.sum)) : null;
+    return { baseYm, m, days, title, range, teams, total, size: shown.length };
+  }
+  // 날짜 칸 하나: 글자, 휴일, 시작일 전, 아직 안 온 날
+  function dayCell(x, id) {
+    if (isHoliday(x.ym, x.d)) return { off: true, text: "휴" };
+    if (beforeStart(x.ym, x.d)) return { off: true, text: "–" };
+    if (isFuture(x.ym, x.d)) return { off: false, text: "" };
+    return { off: false, text: checksAt(x.ym, id, x.d) };
+  }
+  const statCells = (s) => [s.p, s.m, s.w, s.a + "/" + s.aDays, pct(s.a, s.aDays), pct(s.w, s.wDays)];
+  const STAT_HEADS = ["P", "M", "W", "A일", "참여율", "W율"];
+
+  // 달을 넘는 주: 옆 달 출석을 한 번 불러 둡니다(불러오면 다시 그림).
+  function ensureExtra(days) {
+    for (const ym of new Set(days.map((x) => x.ym))) {
+      if (ym === state.ym || ym in state.attExtra) continue;
+      state.attExtra[ym] = null;
+      api("getState", ym).then((r) => {
+        state.attExtra[ym] = r.att || {};
+        if (state.tab === "check" && state.checkView === "sheet") renderCheck();
+      }).catch(() => { delete state.attExtra[ym]; });
+    }
+  }
+
+  function renderSheet() {
+    for (const b of document.querySelectorAll("[data-speriod]")) b.setAttribute("aria-pressed", String(b.dataset.speriod === state.sheetPeriod));
+    const list = $("#checkList");
+    list.replaceChildren();
+    const blank = loadingOrEmpty();
+    const plan = sheetPlan();
+    ensureExtra(plan.days);
+    $("#sheetTitle").textContent = plan.title;
+    const ok = plan.days.filter((x) => isWorkday(x.ym, x.d) && !isFuture(x.ym, x.d));
+    $("#sheetSub").textContent = plan.range + (plan.days.length ? " · 인정 " + ok.length + "일" : "");
+    if (blank) { list.append(blank); return; }
+    if (!plan.days.length) { list.append(emptyBox("평일이 없어요", "다른 주를 골라주세요.")); return; }
+    const nCols = plan.days.length + STAT_HEADS.length;
+    const statTds = (s) => statCells(s).map((v, i) => el("td", { class: "st" + (i >= 4 ? " rate" : ""), text: v }));
+    const body = [];
+    for (const t of plan.teams) {
+      const alias = state.teamAlias[t.team];
+      body.push(el("tr", { class: "tm" }, el("th", { class: "nmc", scope: "colgroup" }, t.team, el("small", { text: (alias ? "(" + alias + ") " : "") + t.people.length + "명" })),
+        el("td", { colspan: nCols })));
+      for (const { p, s } of t.people) {
+        body.push(el("tr", null,
+          el("th", { class: "nmc", scope: "row" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null, p.dept ? el("small", { text: p.dept }) : null),
+          plan.days.map((x) => {
+            const c = dayCell(x, p.id);
+            return el("td", { class: "dc" + (c.off ? " off" : "") }, c.off ? c.text : [...c.text].map((ch) => el("span", { class: ch, text: ch })));
+          }),
+          statTds(s)));
+      }
+      body.push(el("tr", { class: "sum" }, el("th", { class: "nmc", scope: "row" }, t.team + " 계"), el("td", { colspan: plan.days.length }), statTds(t.sum)));
+    }
+    if (plan.total) body.push(el("tr", { class: "total" }, el("th", { class: "nmc", scope: "row" }, "전체 계", el("small", { text: plan.size + "명" })), el("td", { colspan: plan.days.length }), statTds(plan.total)));
+    const teamName = state.team === "all" ? "" : state.team;
+    list.append(el("div", { class: "rsheet csheet" },
+      el("div", { class: "rsheet-head" }, el("h3", { text: plan.title + (teamName ? " · " + teamName : "") }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: (teamName ? teamName + " " : "전체 ") + plan.size + "명 · " + asOfText() }),
+          el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장",
+            onclick: (ev) => openImage(ev, drawSheetImage, fileStamp("출석표_" + plan.title.replace(/\s|출석/g, "") + (teamName ? "_" + teamName : "")), "출석 표 이미지", plan.title + " 표 이미지") }))),
+      el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
+        el("thead", null, el("tr", null, el("th", { class: "nmc", scope: "col", text: "이름" }),
+          plan.days.map((x) => el("th", { scope: "col", class: wday(x.ym, x.d) === 3 ? "wed" : "" }, dayLabel(x, plan.baseYm), el("small", { text: WD[wday(x.ym, x.d)] }))),
+          STAT_HEADS.map((h) => el("th", { scope: "col", class: "stc", text: h })))),
+        el("tbody", null, body)))));
+  }
+
+  // 주 보기에서는 화면의 달을 그 주 목요일의 달로 맞춥니다(예: 11/30을 보다가 표로 오면 12월 1주).
+  function syncWeekMonth() {
+    if (state.checkView !== "sheet" || state.sheetPeriod !== "week") return false;
+    const wk = weekAt(state.ym, state.day);
+    if (wk.ym === state.ym) return false;
+    goMonth(wk.ym > state.ym ? 1 : -1, () => wk.thu.getDate());
+    return true;
+  }
+  for (const b of document.querySelectorAll("[data-cview]")) {
+    b.addEventListener("click", () => {
+      state.checkView = b.dataset.cview; savePref("checkView", state.checkView);
+      if (!syncWeekMonth()) { renderDays(); renderCheck(); }
+    });
+  }
+  for (const b of document.querySelectorAll("[data-speriod]")) {
+    b.addEventListener("click", () => {
+      state.sheetPeriod = b.dataset.speriod; savePref("sheetPeriod", state.sheetPeriod);
+      if (!syncWeekMonth()) renderCheck();
+    });
+  }
+  // ‹ ›: 주 보기는 7일씩(달을 넘으면 그 달로), 월 보기는 한 달씩
+  function moveSheet(k) {
+    if (state.sheetPeriod === "month") { goMonth(k); return; }
+    const t = new Date(weekAt(state.ym, state.day).thu);
+    t.setDate(t.getDate() + 7 * k);
+    const ym = ymOf(t);
+    if (ym !== state.ym) goMonth(ym > state.ym ? 1 : -1, () => t.getDate());
+    else { state.day = t.getDate(); renderCheck(); }
+  }
+  $("#prevW").addEventListener("click", () => moveSheet(-1));
+  $("#nextW").addEventListener("click", () => moveSheet(1));
+
+  // 출석 표를 PNG로. 흰 바탕, 2배 해상도. 팀 칩이 ‘전체’면 모든 팀과 전체 계, 팀을 고르면 그 팀만.
+  async function drawSheetImage() {
+    const plan = sheetPlan();
+    try { await document.fonts.ready; } catch (e) {}
+    const FONT = '-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const C = { ink: "#14212A", muted: "#5B6972", line: "#C9D3DA", head: "#E1ECF1", sum: "#F2F5F7", total: "#DAE1E6", off: "#EEF2F4", offt: "#A3ADB5", bg: "#FFFFFF",
+      P: "#2B6CAF", M: "#2A8464", W: "#B0701A" };
+    const font = (w, px) => w + " " + px + "px " + FONT;
+    const S = 2, PAD = 24, ROW = 34, HEAD = 46, TITLE = 60, DAYW = 40, STW = [40, 40, 40, 58, 62, 58];
+    const g0 = document.createElement("canvas").getContext("2d");
+    const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
+    const people = plan.teams.flatMap((t) => t.people.map((x) => x.p));
+    const deptW = Math.round(Math.min(150, Math.max(70, ...people.map((p) => wOf(p.dept || "", font(400, 12)) + 18))));
+    const nameW = Math.round(Math.max(96, ...people.map((p) => wOf(p.name, font(700, 14)) + (p.role === "leader" ? 44 : 20)),
+      ...plan.teams.map((t) => wOf(t.team + " 계", font(700, 13)) + 20)));
+    const daysW = DAYW * plan.days.length, statsW = STW.reduce((a, b) => a + b, 0);
+    const tableW = deptW + nameW + daysW + statsW;
+    const nRows = plan.teams.reduce((n, t) => n + t.people.length + 2, 0) + (plan.total ? 1 : 0);
+    const W = PAD * 2 + tableW, H = PAD * 2 + TITLE + HEAD + ROW * nRows;
+    const cv = document.createElement("canvas");
+    cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d");
+    g.scale(S, S);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    const text = (t, x, y, f, color, align) => { g.font = f; g.fillStyle = color; g.textAlign = align || "center"; g.fillText(String(t), x, y); };
+    const cell = (x, y, w, h, fill) => {
+      if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); }
+      g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
+    };
+
+    const teamName = state.team === "all" ? "" : " · " + state.team;
+    const t1 = plan.title + teamName, t2 = "  " + plan.range + " _ " + asOfText();
+    const w1 = wOf(t1, font(700, 22)), w2 = wOf(t2, font(400, 13));
+    const tx = PAD + Math.max(0, (tableW - w1 - w2) / 2), ty = PAD + TITLE / 2 - 4;
+    text(t1, tx, ty, font(700, 22), C.ink, "left");
+    text(t2, tx + w1, ty + 3, font(400, 13), C.muted, "left");
+
+    let y = PAD + TITLE;
+    const x0 = PAD, xd = x0 + deptW + nameW, xs = xd + daysW;
+    // 머리줄
+    cell(x0, y, deptW, HEAD, C.head); text("지점", x0 + deptW / 2, y + HEAD / 2, font(700, 13), C.ink);
+    cell(x0 + deptW, y, nameW, HEAD, C.head); text("이름", x0 + deptW + nameW / 2, y + HEAD / 2, font(700, 13), C.ink);
+    plan.days.forEach((dx, i) => {
+      const x = xd + DAYW * i, wed = wday(dx.ym, dx.d) === 3;
+      cell(x, y, DAYW, HEAD, C.head);
+      text(dayLabel(dx, plan.baseYm), x + DAYW / 2, y + 17, font(700, dx.ym === plan.baseYm ? 13 : 11), C.ink);
+      text(WD[wday(dx.ym, dx.d)], x + DAYW / 2, y + 33, font(600, 10), wed ? C.W : C.muted);
+    });
+    let xx = xs;
+    STAT_HEADS.forEach((h, i) => { cell(xx, y, STW[i], HEAD, C.head); text(h, xx + STW[i] / 2, y + HEAD / 2, font(700, 12), C[h] || C.ink); xx += STW[i]; });
+    y += HEAD;
+
+    const stats = (s, y, fill, bold) => {
+      let x = xs;
+      statCells(s).forEach((v, i) => { cell(x, y, STW[i], ROW, fill); text(v, x + STW[i] / 2, y + ROW / 2, font(i >= 4 || bold ? 700 : 600, 12), C.ink); x += STW[i]; });
+    };
+    for (const t of plan.teams) {
+      // 팀 머리
+      const alias = state.teamAlias[t.team];
+      cell(x0, y, tableW, ROW, C.head);
+      text(t.team + (alias ? " (" + alias + ")" : "") + "  " + t.people.length + "명", x0 + 10, y + ROW / 2, font(700, 13), C.ink, "left");
+      y += ROW;
+      for (const { p, s } of t.people) {
+        cell(x0, y, deptW, ROW, C.bg);
+        if (p.dept) text(p.dept, x0 + deptW / 2, y + ROW / 2, font(400, 12), C.muted);
+        cell(x0 + deptW, y, nameW, ROW, C.bg);
+        if (p.role === "leader") {
+          const nw = wOf(p.name, font(700, 14)), cx = x0 + deptW + nameW / 2 - 14;
+          text(p.name, cx, y + ROW / 2, font(700, 14), C.ink);
+          text("팀장", cx + nw / 2 + 16, y + ROW / 2, font(600, 10), C.muted);
+        } else text(p.name, x0 + deptW + nameW / 2, y + ROW / 2, font(700, 14), C.ink);
+        plan.days.forEach((dx, i) => {
+          const x = xd + DAYW * i, c = dayCell(dx, p.id);
+          cell(x, y, DAYW, ROW, c.off ? C.off : C.bg);
+          if (c.off) { text(c.text, x + DAYW / 2, y + ROW / 2, font(400, 11), C.offt); return; }
+          // 글자마다 폭을 재서 가운데에 나란히 (MW, PW가 겹치지 않게)
+          const f = font(700, 13), letters = [...c.text], gap = 1;
+          const ws = letters.map((ch) => wOf(ch, f)), tw = ws.reduce((a, b) => a + b, 0) + gap * (letters.length - 1);
+          let lx = x + (DAYW - tw) / 2;
+          letters.forEach((ch, k) => { text(ch, lx, y + ROW / 2, f, C[ch] || C.ink, "left"); lx += ws[k] + gap; });
+        });
+        stats(s, y, C.bg, false);
+        y += ROW;
+      }
+      cell(x0, y, deptW + nameW, ROW, C.sum); text(t.team + " 계", x0 + (deptW + nameW) / 2, y + ROW / 2, font(700, 13), C.ink);
+      cell(xd, y, daysW, ROW, C.sum);
+      stats(t.sum, y, C.sum, true);
+      y += ROW;
+    }
+    if (plan.total) {
+      cell(x0, y, deptW + nameW, ROW, C.total); text("전체 계  " + plan.size + "명", x0 + (deptW + nameW) / 2, y + ROW / 2, font(700, 13), C.ink);
+      cell(xd, y, daysW, ROW, C.total);
+      stats(plan.total, y, C.total, true);
+    }
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
   }
 
   function renderScore() {
@@ -2288,9 +2595,9 @@ html.lock, html.lock body { overflow: hidden; }
   for (const b of document.querySelectorAll(".tabbar button")) {
     b.addEventListener("click", () => { state.tab = b.dataset.tab; savePref("tab", state.tab); renderAll(); window.scrollTo(0, 0); });
   }
-  function goMonth(k) {
+  function goMonth(k, pickDay) {
     state.ym = shiftYm(state.ym, k);
-    state.day = defaultDay(state.ym);
+    state.day = pickDay ? pickDay(state.ym) : defaultDay(state.ym);
     state.att = {}; state.loaded = false;
     renderAll();
     load();
@@ -2309,6 +2616,8 @@ html.lock, html.lock body { overflow: hidden; }
   // 한 번 열면 인터넷 없이도 열리게 합니다(sw.js).
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
   state.day = defaultDay(state.ym);
+  { const wk = state.checkView === "sheet" && state.sheetPeriod === "week" ? weekAt(state.ym, state.day) : null;
+    if (wk && wk.ym !== state.ym) { state.ym = wk.ym; state.day = wk.thu.getDate(); } }
   renderAll();
   load();
 })();
