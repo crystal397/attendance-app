@@ -1,0 +1,235 @@
+// 기기 안 저장소(local/store.js) 시험: node test-store.mjs
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+
+const require = createRequire(import.meta.url);
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb } = require("./local/store.js");
+
+let passed = 0;
+async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
+const fresh = () => { const ad = memoryAdapter(); return { ad, s: createStore(ad) }; };
+const sheetsObj = (list) => Object.fromEntries(list);
+async function rejects(p, re) { await assert.rejects(p, (e) => re.test(e.message)); }
+
+// 2026-12-02는 수요일, 12-01은 화요일, 12-05는 토요일
+await test("빈 저장소에서 시작", async () => {
+  const { s } = fresh();
+  const st = await s.getState("2026-12");
+  assert.deepEqual(st.members, []);
+  assert.deepEqual(st.points, { aMember: 3, aLeader: -5, b: 1 });
+  assert.deepEqual(st.drawCfg, { perfectMul: 1, excludeMonths: 1 });
+});
+
+await test("명단 추가·수정·체크, 저장 내용이 다시 열어도 남음", async () => {
+  const { ad, s } = fresh();
+  const id = await s.saveMember({ team: "1팀", dept: "가", name: "홍길동", role: "leader" });
+  await s.bulkAdd([{ team: "1팀", name: "김철수" }, { team: "2팀", name: "박민수" }]);
+  await s.saveMember({ id, team: "1팀", dept: "나", name: "홍길동", role: "leader" });
+  await s.setCheck("2026-12", id, "02", "PW");
+  await s.setCheck("2026-12", id, "01", "M");
+  const again = createStore(memoryAdapter(ad.peek()));
+  const st = await again.getState("2026-12");
+  assert.equal(st.members.length, 3);
+  assert.equal(st.members.find((m) => m.id === id).dept, "나");
+  assert.deepEqual(st.att[id], { "01": "M", "02": "PW" });
+  await s.setCheck("2026-12", id, "01", "");
+  assert.deepEqual((await s.getState("2026-12")).att[id], { "02": "PW" });
+});
+
+await test("체크 규칙: 주말·화요일 W·P와 M 같이·미래 날짜는 거절", async () => {
+  const { s } = fresh();
+  const id = await s.saveMember({ team: "1팀", name: "홍길동" });
+  await rejects(s.setCheck("2026-12", id, "05", "P"), /주말/);
+  await rejects(s.setCheck("2026-12", id, "01", "PW"), /수요일/);
+  await rejects(s.setCheck("2026-12", id, "02", "PM"), /하나만/);
+  await rejects(s.setCheck("2099-12", id, "01", "P"), /오지 않은/);
+  await rejects(s.setCheck("2026-12", "없는ID", "01", "P"), /명단에 없는/);
+});
+
+await test("반환값을 고쳐도 저장소는 그대로(복사본)", async () => {
+  const { s } = fresh();
+  const id = await s.saveMember({ team: "1팀", name: "홍길동" });
+  await s.setCheck("2026-12", id, "01", "P");
+  const st = await s.getState("2026-12");
+  st.att[id]["01"] = "M"; st.members[0].name = "바뀜";
+  const st2 = await s.getState("2026-12");
+  assert.equal(st2.att[id]["01"], "P");
+  assert.equal(st2.members[0].name, "홍길동");
+});
+
+await test("저장 실패하면 고치기 전으로 되돌림", async () => {
+  const ad = memoryAdapter();
+  let fail = false;
+  const s = createStore({ load: ad.load, save: (db) => { if (fail) throw new Error("디스크 가득"); return ad.save(db); } });
+  await s.saveMember({ team: "1팀", name: "홍길동" });
+  fail = true;
+  await rejects(s.saveMember({ team: "1팀", name: "김철수" }), /디스크/);
+  fail = false;
+  assert.equal((await s.getState("2026-12")).members.length, 1);
+});
+
+await test("명단에서 빼면 출석과 그 사람이 회원인 🍇도 지움", async () => {
+  const { s } = fresh();
+  const a = await s.saveMember({ team: "1팀", name: "홍길동" });
+  const b = await s.saveMember({ team: "1팀", name: "김철수" });
+  await s.setCheck("2026-12", a, "01", "P");
+  await s.saveFruit({ name: "🍇1", leaderId: a });
+  await s.saveFruit({ name: "🍇2", leaderId: b });
+  const r = await s.deleteMember(a);
+  assert.equal(r.fruits, 1);
+  const st = await s.getState("2026-12");
+  assert.equal(st.att[a], undefined);
+  assert.deepEqual(st.fruits.map((f) => f.name), ["🍇2"]);
+});
+
+await test("🍇: 여러 줄 추가, 못 찾은 회원은 ‘확인’, 예외 등록하면 이어짐, 예외 삭제하면 줄도 삭제", async () => {
+  const { s } = fresh();
+  await s.saveMember({ team: "1팀", name: "홍길동" });
+  await s.saveMember({ team: "4팀", name: "김동명" });
+  await s.saveMember({ team: "6팀", name: "김동명" });
+  const r = await s.bulkAddFruits("2026-11", [
+    { line: 1, name: "가", leader: "홍길동", count: "3", bd: "2026-06-29" },
+    { line: 2, name: "나", leader: "김동명(6팀)", count: "", bd: "" },
+    { line: 3, name: "다", leader: "김동명", count: "", bd: "" },
+    { line: 4, name: "라", leader: "최예외", count: "1", bd: "" },
+    { line: 5, name: "마", leader: "홍길동", count: "x", bd: "" },
+  ]);
+  assert.equal(r.added, 4);
+  assert.deepEqual(r.unknown, [3, 4]);
+  assert.deepEqual(r.skipped, [{ line: 5, why: "횟수 형식" }]);
+  let st = await s.getState("2026-12");
+  const f = (n) => st.fruits.find((x) => x.name === n);
+  assert.equal(f("가").counts["2026-11"], 3);
+  assert.equal(f("나").leaderId, st.members.find((m) => m.team === "6팀").id);
+  assert.equal(f("라").leaderId, "");
+  await rejects(s.addFruitException("홍길동"), /명단에/);
+  const ex = await s.addFruitException("최예외");
+  assert.equal(ex.linked, 1);
+  st = await s.getState("2026-12");
+  assert.equal(f("라").ext, true);
+  const del = await s.deleteFruitException(ex.id);
+  assert.equal(del.fruits, 1);
+  st = await s.getState("2026-12");
+  assert.equal(f("라"), undefined);
+});
+
+await test("예외 회원이 나중에 명단에 들어오면 명단 사람으로 옮김", async () => {
+  const { s } = fresh();
+  const ex = await s.addFruitException("이영희");
+  await s.bulkAddFruits("2026-11", [{ line: 1, name: "가", leader: "이영희" }]);
+  let st = await s.getState("2026-12");
+  assert.equal(st.fruits[0].leaderId, ex.id);
+  const id = await s.saveMember({ team: "3팀", name: "이영희" });
+  st = await s.getState("2026-12");
+  assert.equal(st.fruits[0].leaderId, id);
+  assert.equal(st.fruits[0].ext, false);
+});
+
+await test("🍇 고치기: keep이면 회원 그대로, 횟수 빈칸이면 지움", async () => {
+  const { s } = fresh();
+  await s.bulkAddFruits("2026-11", [{ line: 1, name: "가", leader: "모름", count: "2" }]);
+  let st = await s.getState("2026-12");
+  const id = st.fruits[0].id;
+  await s.saveFruit({ id, name: "가2", leaderId: "keep", bd: "2026-01-05", ym: "2026-11", count: "" });
+  st = await s.getState("2026-12");
+  assert.equal(st.fruits[0].name, "가2");
+  assert.equal(st.fruits[0].leader, "모름");
+  assert.deepEqual(st.fruits[0].counts, {});
+  await s.setFruitCount(id, "2026-11", "7");
+  assert.equal((await s.getState("2026-12")).fruits[0].counts["2026-11"], 7);
+});
+
+await test("추첨기록과 지난 당첨자(그 달 마지막 추첨만)", async () => {
+  const { s } = fresh();
+  await s.saveDraw("2026-11", [{ id: "m1", label: "가 (1팀)" }], 10, 5, 1);
+  await s.saveDraw("2026-11", [{ id: "m2", label: "나 (1팀)" }, { id: "m3", label: "다 (2팀)" }], 10, 5, 1);
+  const st = await s.getState("2026-12");
+  assert.deepEqual(st.pastWinners.map((w) => w.id), ["m2", "m3"]);
+  const nov = await s.getState("2026-11");
+  assert.equal(nov.draws.length, 2);
+  assert.deepEqual(nov.draws[0].winners, ["나 (1팀)", "다 (2팀)"]);
+});
+
+await test("엑셀 양식 가져오기: 새 사람 추가, 있는 사람 체크 바꿈, 주말·화요일 W 무시", async () => {
+  const { s } = fresh();
+  const a = await s.saveMember({ team: "1팀", name: "홍길동" });
+  await s.setCheck("2026-11", a, "03", "P");
+  const r = await s.importMonth("2026-11", [
+    { team: "1팀", name: "홍길동", d: { "04": "MW", "05": "M", "07": "P" } },  // 2026-11-04는 수요일
+    { team: "2팀", name: "새사람", role: "leader", roleGiven: true, d: { "03": "PW" } },
+  ]);
+  assert.deepEqual(r, { added: 1, count: 2 });
+  const st = await s.getState("2026-11");
+  assert.deepEqual(st.att[a], { "04": "MW", "05": "M" });   // 03은 엑셀 내용으로 바뀌어 지워짐, 07은 토요일
+  const nb = st.members.find((m) => m.name === "새사람");
+  assert.equal(nb.role, "leader");
+  assert.deepEqual(st.att[nb.id], { "03": "P" });            // 11/3 화요일이라 W 뺌
+});
+
+await test("백업 → 복원하면 같은 내용", async () => {
+  const { s } = fresh();
+  const a = await s.saveMember({ team: "1팀", dept: "가", name: "홍길동", role: "leader" });
+  await s.setCheck("2026-12", a, "02", "MW");
+  await s.savePoints({ aMember: 2, aLeader: -4, b: 1.5, startDate: "2026-11-12" });
+  await s.saveDrawCfg({ perfectMul: 2, excludeMonths: 2 });
+  await s.toggleHoliday("2026-12", "03");
+  await s.saveTeamAlias({ "1팀": "기획" });
+  await s.saveDraw("2026-11", [{ id: a, label: "홍길동 (1팀)" }], 3, 1, 0);
+  await s.bulkAddFruits("2026-11", [{ line: 1, name: "🍇", leader: "홍길동", count: "2", bd: "2026-06-29" }]);
+  await s.addFruitException("예외분");
+  const before = await s.getState("2026-12");
+  const sheets = await s.exportSheets();
+  assert.ok((await s.getState("2026-12")).lastBackup);
+
+  const { s: s2 } = fresh();
+  const sum = await s2.restoreSheets(sheetsObj(sheets));
+  assert.equal(sum.members, 1);
+  assert.deepEqual(sum.months, ["2026-12"]);
+  const after = await s2.getState("2026-12");
+  for (const k of ["members", "att", "points", "startDate", "holidays", "drawCfg", "teamAlias", "fruits", "fruitExceptions", "pastWinners"]) {
+    assert.deepEqual(after[k], before[k], k);
+  }
+});
+
+await test("구글 시트에서 받은 엑셀도 읽음 (날짜 칸, 빈 ID, PIN 시트·설정은 버림)", async () => {
+  const sheets = {
+    "명단": [["ID", "팀", "부서", "이름", "역할", "순서"], ["m1", "1팀", "가", "홍길동", "팀장", 1], ["", "1팀", "", "김철수", "팀원", 2], ["", "", "", "", "", ""]],
+    "설정": [["항목", "값", "설명"], ["관리자PIN", "123456", ""], ["PIN사용", "아니오", ""], ["팀원A점수", "3", ""], ["시작일", new Date(2026, 10, 12), ""], ["개근배수", "2", ""]],
+    "팀PIN": [["팀", "PIN"], ["1팀", "111111"]],
+    "휴일": [["날짜", "메모"], ["2026-12-03", ""], [new Date(2026, 11, 25), ""]],
+    "추첨기록": [DRAW_HEADER(), [new Date(2026, 10, 30, 9, 5, 0), new Date(2026, 10, 1), "홍길동 (1팀)", "3", "1", "m1", "0"]],
+    // 예전 시트는 탭·머리줄 이름이 달라요 → 머리줄 모양으로 찾는지 시험
+    "옛 탭 이름 A": [["ID", "옛ID", "이름", "옛 칸", "옛 날짜", new Date(2026, 10, 1), "2026-10"], ["", "", "🍇", "홍길동", new Date(2026, 5, 29), 3, ""],
+      ["", "", "🍇2", "명단밖분", "", "", ""]],
+    "옛 탭 이름 B": [["ID", "이름"], ["", "명단밖분"]],
+    "출석_2026-12": [["ID", "팀", "이름", "12/1(화)", "12/2(수)"], ["m1", "1팀", "홍길동", "P", "mw"], ["", "1팀", "김철수", "", "W"]],
+  };
+  const { db, summary } = sheetsToDb(sheets);
+  assert.equal(db.members.length, 2);
+  assert.ok(db.members[1].id.startsWith("m"));
+  assert.equal(db.settings.startDate, "2026-11-12");
+  assert.equal(db.settings.perfectMul, 2);
+  assert.deepEqual(db.holidays, ["2026-12-03", "2026-12-25"]);
+  assert.equal(db.draws[0].ym, "2026-11");
+  assert.equal(db.draws[0].time, "2026-11-30 09:05:00");
+  assert.equal(db.fruits[0].leaderId, "m1");
+  assert.equal(db.fruits[0].bd, "2026-06-29");
+  assert.deepEqual(db.fruits[0].counts, { "2026-11": 3 });
+  assert.equal(db.exceptions.length, 1);
+  assert.equal(db.fruits[1].leaderId, db.exceptions[0].id);   // 예외 회원과 이어짐
+  assert.deepEqual(db.att["2026-12"]["m1"], { "01": "P", "02": "MW" });
+  assert.deepEqual(db.att["2026-12"][db.members[1].id], { "02": "W" });   // ID 없는 줄은 팀+이름으로
+  assert.equal(summary.checks, 3);
+  assert.ok(!JSON.stringify(db).includes("123456"));
+  assert.ok(!JSON.stringify(db).includes("111111"));
+});
+
+await test("명단 시트가 없는 파일은 거절", async () => {
+  assert.throws(() => sheetsToDb({ Sheet1: [["a"]] }), /명단/);
+  const { s } = fresh();
+  await rejects(s.restoreSheets({ Sheet1: [["a"]] }), /명단/);
+});
+
+function DRAW_HEADER() { return ["추첨 시각", "월", "당첨자", "전체 응모권", "참가자 수", "당첨자ID", "개근자 수"]; }
+void emptyDb; void dbToSheets;
+console.log("\n" + passed + "개 통과");

@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
-const html = readFileSync(new URL("./google/Index.html", import.meta.url), "utf8");
+// 다른 파일을 시험하려면: node test-draw.mjs google/Index.html
+const html = readFileSync(new URL("./" + (process.argv[2] || "local/index.html"), import.meta.url), "utf8");
 const src = /\/\/ <draw-logic>[^\n]*\n([\s\S]*?)\/\/ <\/draw-logic>/.exec(html);
 if (!src) throw new Error("Index.html에서 <draw-logic> 표시를 찾지 못했어요.");
 const { ticketsFor, drawWinners, wonBefore } =

@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>우리 출석부</title>
+<meta name="theme-color" content="#F2F5F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1518" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="출석부">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+/* 레이아웃: 상단 고정(월 + 가로 날짜 띠) → 팀별 카드 안에 사람마다 P·M·W 토글, 하단 고정 탭바 */
+:root {
+  --bg: #F2F5F7; --surface: #FFFFFF; --ink: #14212A; --muted: #5B6972; --line: #DAE1E6;
+  --accent: #1C5871; --accent-soft: #E1ECF1; --on-accent: #FFFFFF;
+  --p: #2B6CAF; --m: #2A8464; --w: #B0701A; --on-chip: #FFFFFF;
+  --pos: #2C7A4B; --neg: #BE3E2A; --neg-soft: #FBE8E4; --off: #A3ADB5;
+  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E1518; --surface: #162026; --ink: #E4ECF0; --muted: #91A2AC; --line: #26353D;
+    --accent: #6DB1CD; --accent-soft: #1A3340; --on-accent: #0E1518;
+    --p: #73A9E4; --m: #5EC29B; --w: #E0AE5E; --on-chip: #0E1518;
+    --pos: #6CCB8E; --neg: #F07B67; --neg-soft: #3A1F1A; --off: #56656E;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+
+.wrap { max-width: 720px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 112px; }
+
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-block: 12px 4px; border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mark { flex: none; width: 36px; height: 36px; border-radius: 9px; border: 2px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 17px; transform: rotate(-4deg); }
+.brand h1 { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.rolebtn { border: 0; background: transparent; padding: 0; font-size: 12px; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+.month { display: flex; align-items: center; gap: 2px; flex: none; }
+.month span { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 6.5em; text-align: center; }
+.iconbtn { width: 40px; height: 40px; border-radius: 10px; border: 0; background: transparent; font-size: 22px; line-height: 1; color: var(--muted); }
+.iconbtn:active { background: var(--accent-soft); }
+
+.days { display: flex; gap: 4px; overflow-x: auto; padding-block: 10px 6px; scrollbar-width: none; }
+.days::-webkit-scrollbar { display: none; }
+.day { flex: 0 0 44px; height: 60px; border-radius: 12px; border: 1px solid transparent; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; }
+.day .wd { font-size: 11px; color: var(--muted); }
+.day .dn { font-family: var(--mono); font-weight: 600; font-size: 17px; font-variant-numeric: tabular-nums; }
+.day .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0; }
+.day.has .dot { opacity: 1; }
+.day.wed .wd { color: var(--w); font-weight: 600; }
+.day.off .dn, .day.off .wd { color: var(--off); }
+.day.hol .dn { text-decoration: line-through; }
+.day.future { opacity: .55; }
+.day.today { border-color: var(--accent); }
+.day.sel { background: var(--accent); border-color: var(--accent); opacity: 1; }
+.day.sel .dn, .day.sel .wd { color: var(--on-accent); }
+.day.sel .dot { background: var(--on-accent); }
+
+.notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.notice.warn { background: var(--neg-soft); }
+
+main { padding-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.sub { color: var(--muted); font-size: 13px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+h2 { font-size: 20px; font-weight: 700; }
+
+.dayhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.ghost { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+.team { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.teamhead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 10px 0 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.teamhead h3 { font-size: 16px; }
+.tally { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; display: flex; gap: 10px; }
+.person { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.person:last-child { border-bottom: 0; }
+.who { min-width: 0; }
+.who .nm { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.who .dp { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.toggles { display: flex; gap: 6px; flex: none; }
+.tg { --c: var(--accent); width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); font-family: var(--mono); font-weight: 600; font-size: 16px; color: var(--muted); transition: background .12s, border-color .12s, color .12s; }
+.tg.P { --c: var(--p); } .tg.M { --c: var(--m); } .tg.W { --c: var(--w); }
+.tg[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: var(--on-chip); }
+.tg:disabled { cursor: default; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .tg { transition: none; } }
+
+.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 14px; padding: 22px 18px; color: var(--muted); text-align: center; }
+.empty strong { display: block; color: var(--ink); margin-bottom: 4px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); }
+.legend b { font-family: var(--mono); }
+.legend .P { color: var(--p); } .legend .M { color: var(--m); } .legend .W { color: var(--w); }
+
+.score { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.score.first { border-color: var(--accent); }
+.srow { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+.rank { font-family: var(--mono); font-weight: 600; font-size: 13px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.score.first .rank { background: var(--accent); color: var(--on-accent); }
+.sname { min-width: 0; }
+.sname h3 { font-size: 17px; }
+.final { font-family: var(--mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.calc { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.calc span { padding: 3px 9px; border-radius: 8px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.calc .neg { background: var(--neg-soft); color: var(--neg); font-weight: 600; }
+.score details summary { font-size: 13px; color: var(--accent); cursor: pointer; }
+.tablewrap { overflow-x: auto; margin-top: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+td.pos { color: var(--pos); } td.neg { color: var(--neg); }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.panel h3 { font-size: 15px; }
+.howto { font-size: 14px; }
+.howto summary { font-weight: 600; cursor: pointer; }
+.howto ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.formula { font-family: var(--mono); font-size: 13px; background: var(--bg); border-radius: 8px; padding: 10px; overflow-x: auto; white-space: pre; }
+
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+input, select, textarea { height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); padding: 0 12px; font-size: 16px; width: 100%; min-width: 0; }
+/* iPhone Safari의 날짜 칸은 기본 모양일 때 width를 무시하고 옆 칸까지 넘칩니다. 기본 모양을 끄고 칸 안에 가둡니다. */
+input[type="date"] { -webkit-appearance: none; appearance: none; display: block; max-width: 100%; line-height: 42px; color: var(--ink); }
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+textarea { height: 120px; padding: 10px 12px; resize: vertical; font-family: var(--mono); font-size: 14px; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.actions.left { justify-content: flex-start; }
+.btn { height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.secondary { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.btn:disabled { opacity: .5; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.filebtn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 15px; color: var(--on-accent); }
+
+.rteam { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.rrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rrow:last-child { border-bottom: 0; }
+.team.total .teamhead { border-bottom: 0; }
+.team.total .tally { color: var(--ink); font-weight: 600; }
+.teamhead h3 small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+/* 명단: 표 / 카드 전환 */
+.rtoolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.segbtns { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: var(--surface); }
+.segbtns button { height: 36px; min-width: 64px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 600; font-size: 14px; }
+.segbtns button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+/* 명단 표: 팀이 열로 나란히 (지점 | 이름). 폰에서는 가로로 밀어 봅니다. */
+.rsheet { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 0 0; overflow: hidden; }
+/* 넓은 화면에서는 앱 폭(720px)을 넘어 8팀이 한눈에 들어오게 넓힙니다. */
+@media (min-width: 800px) { .rsheet { width: min(calc(100vw - 48px), 1440px); margin-left: calc(50% - min(calc(50vw - 24px), 720px)); } }
+.rsheet-head { padding: 0 14px 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rsheet-head h3 { font-size: 16px; }
+.rtable-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); }
+table.rtable { width: max-content; min-width: 100%; font-size: 13px; }
+.rtable th, .rtable td { border: 1px solid var(--line); padding: 6px 8px; text-align: center; white-space: nowrap; height: 36px; }
+.rtable tr > :first-child { border-left: 0; }
+.rtable tr > :last-child { border-right: 0; }
+.rtable thead th { background: var(--accent-soft); color: var(--ink); font-size: 15px; font-weight: 700; line-height: 1.25; height: 52px; min-width: 9.5em; }
+.rtable thead th small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+.rtable .no { position: sticky; left: 0; z-index: 1; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 12px; min-width: 3em; width: 3em; }
+.rtable thead .no { background: var(--surface); }
+.rtable td.dp { color: var(--muted); font-size: 12px; white-space: normal; word-break: keep-all; max-width: 7.5em; line-height: 1.25; }
+.rtable td.nm { font-weight: 700; color: var(--ink); }
+.rtable tr.sum > * { background: var(--bg); font-weight: 600; color: var(--ink); }
+.rtable tr.total > * { background: var(--line); font-weight: 700; color: var(--ink); }
+.rtable tr.sum .no, .rtable tr.total .no { background: var(--bg); }
+.rtable tr.total .no { background: var(--line); }
+.rsheet-head .imgbtn { height: 36px; padding: 0 14px; font-size: 14px; }
+.rsheet-head .meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imgmodal { position: fixed; inset: 0; z-index: 25; background: rgba(5, 12, 16, .6); display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.imgbox { background: var(--surface); border-radius: 16px; padding: 16px; width: min(100%, 960px); max-height: 100%; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.imghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.imghead h3 { font-size: 16px; }
+.imgscroll { overflow: auto; min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: 10px; background: #fff; -webkit-overflow-scrolling: touch; }
+.imgscroll img { display: block; max-width: 100%; height: auto; -webkit-touch-callout: default; }
+.imgscroll.full img { max-width: none; width: auto; }
+/* 🍇관리: 다섯 칸짜리 좁은 표라 앱 폭 안에 둡니다. */
+.rsheet.fsheet { width: auto; margin-left: 0; }
+.fsheet table.rtable { width: 100%; }
+.fsheet .rtable th, .fsheet .rtable td { padding: 6px 5px; }
+.fsheet .rtable .no { min-width: 2.4em; width: 2.4em; }
+.fsheet .rtable thead th { min-width: 0; font-size: 14px; height: 44px; }
+.fsheet .rtable td.nm, .fsheet .rtable td.ld { white-space: normal; word-break: keep-all; line-height: 1.3; }
+.fsheet .rtable td.ld { color: var(--ink); }
+.fsheet .rtable td.bd, .fsheet .rtable td.ct { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.fsheet .rtable td.bd { font-size: 12px; }
+.fsheet .rtable td.ct { font-weight: 600; }
+.fsheet .rtable td.ct input { width: 3.2em; height: 34px; padding: 0 2px; text-align: center; font-family: var(--mono); font-weight: 600; font-size: 16px; background: var(--bg); }
+.linkbtn { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.badge.warnb { background: var(--neg-soft); color: var(--neg); margin-left: 4px; }
+.badge.extb { margin-left: 4px; }
+.fpending { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row input { flex: 1; }
+.fpending .prow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.aliaslist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rbtns { display: flex; gap: 6px; flex: none; align-items: center; }
+.small { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
+.small.danger { color: var(--neg); border-color: var(--neg); }
+.small.armed { background: var(--neg); color: var(--on-chip); border-color: var(--neg); }
+.pin { font-family: var(--mono); font-weight: 600; font-size: 16px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.pin.none { color: var(--muted); font-family: var(--font); font-weight: 400; font-size: 13px; letter-spacing: 0; }
+
+.preview { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.preview ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.preview .warnlist { color: var(--neg); font-size: 13px; }
+.preview .names { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
+/* 추첨 */
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.stat .t { font-size: 12px; color: var(--muted); }
+.stat .v { font-family: var(--mono); font-weight: 600; font-size: 26px; font-variant-numeric: tabular-nums; }
+.tickets { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.trow { display: grid; grid-template-columns: minmax(0, 7em) 1fr auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.trow:last-child { border-bottom: 0; }
+.trow .tn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .tn small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.trow .barwrap { min-width: 0; height: 8px; border-radius: 4px; background: var(--bg); }
+.trow .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+.trow .tc { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trow .tc .badge { margin-right: 6px; font-family: var(--font); }
+.trow.out .tn, .trow.out .barwrap { opacity: .45; }
+.trow.out .tn { text-decoration: line-through; text-decoration-color: var(--muted); }
+.drawctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.drawctl label.num { width: 7em; }
+.drawctl .chk { flex-direction: row; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); min-height: 44px; }
+.drawctl .chk input { width: 20px; height: 20px; }
+.winner { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); font-size: 18px; font-weight: 700; animation: pop .35s ease-out; }
+.winner .no { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); min-width: 3.5em; }
+.winner small { font-weight: 400; font-size: 13px; color: var(--muted); }
+.winner .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.winner .badge { font-size: 12px; background: var(--surface); }
+@keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .winner { animation: none; } }
+
+/* 추첨 무대: 화면 전체를 덮는 슬롯 릴. 무대라서 밝은/어두운 모드와 상관없이 늘 어둡게. */
+html.lock, html.lock body { overflow: hidden; }
+.stage { --gold: #F5C451; --dim: #9FB4BF; position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; overflow: hidden; color: #F3F7F9; color-scheme: dark;
+  background: radial-gradient(120% 80% at 50% 38%, #17394A 0%, #0A1820 55%, #050C10 100%);
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.stage :focus-visible { outline-color: var(--gold); }
+.stage-top { display: flex; align-items: center; gap: 8px; }
+.stage-month { flex: 1; font-size: 14px; color: var(--dim); letter-spacing: .04em; }
+.stage-icon { width: 44px; height: 44px; border-radius: 22px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); display: grid; place-items: center; padding: 0; }
+.stage-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.stage-icon .snd-off, .stage-icon.off .snd-on { display: none; }
+.stage-icon.off .snd-off { display: inline; }
+.stage-main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.stage-title { font-size: clamp(22px, 6vw, 32px); font-weight: 700; letter-spacing: .02em; text-align: center; }
+.stage-title.last { color: var(--gold); text-shadow: 0 0 24px rgba(245,196,81,.45); animation: throb 1.2s ease-in-out infinite; }
+@keyframes throb { 50% { transform: scale(1.06); } }
+.reel { --row: clamp(72px, 18vw, 104px); position: relative; width: min(100%, 560px); border-radius: 22px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.14); transition: box-shadow .4s, border-color .4s; }
+.reel.hit { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 70px rgba(245,196,81,.35); }
+.reel-win { height: calc(var(--row) * 3); overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent); mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent); }
+.reel-strip { will-change: transform; }
+.reel-row { height: var(--row); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; padding: 0 20px; }
+.reel-row .rn { display: block; max-width: 100%; font-size: calc(var(--row) * .46); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reel-row .rt { font-size: calc(var(--row) * .17); color: var(--dim); margin-top: 3px; }
+.reel.hit .reel-row:not(.win) { opacity: .35; transition: opacity .4s; }
+.reel.hit .reel-row.win .rn { color: var(--gold); animation: hit .7s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes hit { 0% { transform: scale(.9); } 45% { transform: scale(1.22); } 100% { transform: scale(1.08); } }
+.reel-mark { position: absolute; left: 0; right: 0; top: var(--row); height: var(--row); border-block: 2px solid rgba(245,196,81,.75); background: rgba(245,196,81,.07); pointer-events: none; }
+.reel-mark::before, .reel-mark::after { content: ""; position: absolute; top: 50%; margin-top: -10px; border: 10px solid transparent; }
+.reel-mark::before { left: -2px; border-left-color: var(--gold); }
+.reel-mark::after { right: -2px; border-right-color: var(--gold); }
+.stage-who { min-height: 30px; display: flex; align-items: center; gap: 10px; font-size: 18px; color: var(--dim); }
+.stage-who .badge { font-size: 13px; background: var(--gold); color: #1B1405; }
+.stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; }
+.stage-list li { padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.08); font-size: 15px; font-weight: 600; animation: pop .35s ease-out; }
+.stage-list .n { font-family: var(--mono); color: var(--gold); margin-right: 6px; }
+.stage-list small { font-weight: 400; color: var(--dim); }
+.stage-actions { display: flex; justify-content: center; position: relative; z-index: 3; }
+.stage-btn { height: 56px; width: min(100%, 340px); border-radius: 28px; font-size: 18px; background: var(--gold); color: #1B1405; }
+.stage-btn.wait { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .stage-title.last, .reel.hit .reel-row.win .rn, .stage-list li { animation: none; } }
+.drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
+.drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
+.lrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.lrow:last-child { border-bottom: 0; }
+.lrow .lt { font-family: var(--mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow .lw { overflow-wrap: anywhere; }
+
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.tabbar button { min-width: 0; height: 58px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.tabbar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabbar button[aria-current="page"] { color: var(--accent); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100% - 32px); }
+
+.sethead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.setblock { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.setblock h4 { font-size: 15px; }
+.setblock summary { cursor: pointer; }
+.setblock .ready { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+@media (max-width: 380px) {
+  .tg { width: 40px; height: 40px; }
+  .fields.three { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="bar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">출</div>
+        <div><h1>우리 출석부</h1><button type="button" class="rolebtn" id="roleBtn" aria-expanded="false" aria-controls="setPanel">설정 · 백업</button></div>
+      </div>
+      <div class="month">
+        <button id="prevM" class="iconbtn" aria-label="이전 달">‹</button>
+        <span id="monthLabel"></span>
+        <button id="nextM" class="iconbtn" aria-label="다음 달">›</button>
+      </div>
+    </div>
+    <div class="days" id="days" aria-label="날짜 선택"></div>
+  </header>
+
+  <div id="notice" class="notice" hidden><span id="noticeText"></span><button type="button" class="small" id="retryBtn" hidden>다시 불러오기</button></div>
+
+  <main>
+    <div id="setPanel" class="panel" hidden>
+      <div class="stack">
+        <div class="sethead"><h3>설정 · 백업</h3><button type="button" class="small" id="setClose">닫기</button></div>
+        <p class="sub">모든 데이터는 <b>이 폰 안에만</b> 저장돼요. 홈 화면 아이콘을 지우거나 폰을 바꾸면 데이터도 사라지니 백업 파일을 정기적으로 받아 두세요.</p>
+        <div class="setblock">
+          <h4>백업</h4>
+          <p class="sub" id="backupInfo"></p>
+          <p class="sub">파일 앱의 <b>‘나의 iPhone’</b>에 저장하고 PC로 옮겨 두세요. <b>iCloud Drive에 저장하면 외부 클라우드에 올라가요.</b> 백업 파일은 PC 엑셀에서도 열어 볼 수 있어요.</p>
+          <div class="actions left"><button type="button" class="btn" id="backupBtn">백업 파일 만들기</button></div>
+          <div class="ready" id="backupReady" hidden></div>
+        </div>
+        <div class="setblock">
+          <h4>백업에서 되살리기</h4>
+          <p class="sub">백업 파일을 고르면 지금 데이터를 <b>모두 지우고</b> 그 파일 내용으로 바꿔요. 예전 구글 시트에서 ‘파일 → 다운로드 → Microsoft Excel’로 받은 파일도 그대로 쓸 수 있어요.</p>
+          <div class="actions left">
+            <label class="btn secondary filebtn" for="restoreFile">백업 파일 고르기</label>
+            <input id="restoreFile" class="sr-only" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+          </div>
+          <div id="restorePreview" class="preview" hidden></div>
+        </div>
+        <details class="setblock" id="advBox">
+          <summary><b>고급 설정</b></summary>
+          <form id="drawCfgForm" class="stack">
+            <div class="fields">
+              <label for="cfgMul">개근배수<input id="cfgMul" type="number" min="1" step="0.5" inputmode="decimal"></label>
+              <label for="cfgExcl">당첨제외개월<input id="cfgExcl" type="number" min="0" max="24" step="1" inputmode="numeric"></label>
+            </div>
+            <p class="sub">개근배수: 점수 인정일 전부 M을 한 사람의 응모권 배수(1이면 가중치 없음). 당첨제외개월: 최근 몇 달의 당첨자를 추첨에서 뺄지(0이면 빼지 않음).</p>
+            <div class="actions"><button class="btn" type="submit">저장</button></div>
+          </form>
+        </details>
+      </div>
+    </div>
+
+    <section id="view-check">
+      <div class="dayhead">
+        <div><h2 id="dayTitle"></h2><p id="daySub" class="sub"></p></div>
+        <button id="holidayBtn" class="ghost" type="button" hidden></button>
+      </div>
+      <div class="chips" id="teamChips"></div>
+      <div id="checkList" class="stack"></div>
+      <p class="legend">
+        <span><b class="P">P</b> 개인 오전모임</span>
+        <span><b class="M">M</b> 온/오프 오전모임</span>
+        <span><b class="W">W</b> 수요일 저녁모임</span>
+        <span>P와 M은 하루에 하나만</span>
+      </p>
+    </section>
+
+    <section id="view-score" hidden>
+      <div><h2>팀 점수</h2><p class="sub" id="scoreSub"></p></div>
+      <div id="scoreList" class="stack"></div>
+      <details class="panel howto">
+        <summary>점수 계산 방식</summary>
+        <ol>
+          <li><b>A미션</b>: 평일마다 P 또는 M 중 하나를 합니다(하루에 하나만). 팀원이 하면 하루 <span id="hAm"></span>점, 팀장이 그날 둘 다 안 하면 하루 <span id="hAl"></span>점, 팀장이 하면 0점.</li>
+          <li><b>B미션</b>: 수요일의 W. 팀장·팀원 모두 1회당 <span id="hB"></span>점.</li>
+          <li>팀원 가산점과 B미션 점수를 더한 뒤 팀 인원으로 나누고 기준 인원(전체 인원 ÷ 팀 수)을 곱해서 인원 차이를 맞춥니다.</li>
+          <li>팀장 감점은 팀마다 1명 몫이라 보정하지 않고 그대로 더합니다.</li>
+          <li>주말과 휴일, 아직 오지 않은 날은 계산에서 뺍니다.</li>
+        </ol>
+        <div class="formula">최종 = (가산점 합 ÷ 팀 인원 × 기준 인원) + 팀장 감점</div>
+      </details>
+      <form id="pointsForm" class="panel" hidden>
+        <h3>배점 바꾸기 (관리자)</h3>
+        <div class="fields three">
+          <label for="ptAm">팀원 A미션 (하루)<input id="ptAm" type="number" step="0.5" inputmode="decimal"></label>
+          <label for="ptAl">팀장 A미션 빠짐 (하루)<input id="ptAl" type="number" step="0.5" inputmode="decimal"></label>
+          <label for="ptB">B미션 1회<input id="ptB" type="number" step="0.5" inputmode="decimal"></label>
+        </div>
+        <div class="fields">
+          <label for="ptStart">점수 시작일 (이 날짜 전은 빼고 계산)<input id="ptStart" type="date"></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">배점 저장</button></div>
+      </form>
+    </section>
+
+    <section id="view-draw" hidden>
+      <div><h2>응모권 추첨</h2><p class="sub" id="drawSub"></p></div>
+      <div class="cards">
+        <div class="stat"><div class="t">참가자</div><div class="v" id="drawPeople">0</div></div>
+        <div class="stat"><div class="t">참여일 합계</div><div class="v" id="drawTotal">0</div></div>
+        <div class="stat"><div class="t">개근자</div><div class="v" id="drawPerfect">0</div></div>
+      </div>
+      <form id="drawForm" class="panel" hidden>
+        <div class="drawctl">
+          <label for="drawN" class="num">당첨자 수<input id="drawN" type="number" min="1" step="1" value="3" inputmode="numeric"></label>
+          <label for="drawDup" class="chk"><input id="drawDup" type="checkbox"> 한 사람이 여러 번 당첨 가능</label>
+          <label for="drawExcl" class="chk" id="drawExclWrap"><input id="drawExcl" type="checkbox" checked> <span id="drawExclText">지난 달 당첨자 제외</span></label>
+        </div>
+        <div class="actions left">
+          <button class="btn" type="submit" id="drawBtn">추첨하기</button>
+          <button class="btn secondary" type="button" id="drawCopy" hidden>결과 복사</button>
+        </div>
+        <div id="drawResult" class="stack"></div>
+      </form>
+      <div id="ticketList"></div>
+      <div id="drawLog"></div>
+    </section>
+
+    <section id="view-roster" hidden>
+      <div><h2>명단</h2><p class="sub" id="rosterSub"></p></div>
+
+      <div id="excelBox" class="panel">
+        <h3>엑셀로 주고받기</h3>
+        <p class="sub" id="excelHelp"></p>
+        <div class="actions left">
+          <button class="btn secondary" type="button" id="tplBtn">양식 받기</button>
+          <label class="btn filebtn" for="xlsxFile" id="uploadLabel">엑셀 올리기</label>
+          <input id="xlsxFile" class="sr-only" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+        </div>
+        <div id="importPreview" class="preview" hidden></div>
+      </div>
+
+      <form id="memberForm" class="panel" hidden>
+        <h3 id="memberFormTitle">사람 추가</h3>
+        <div class="fields">
+          <label for="fTeam">팀<input id="fTeam" list="teamOptions" autocomplete="off" required></label>
+          <label for="fDept">부서<input id="fDept" list="deptOptions" autocomplete="off"></label>
+          <label for="fName">이름<input id="fName" autocomplete="off" required></label>
+          <label for="fRole">역할<select id="fRole"><option value="member">팀원</option><option value="leader">팀장</option></select></label>
+        </div>
+        <datalist id="teamOptions"></datalist>
+        <datalist id="deptOptions"></datalist>
+        <div class="actions">
+          <button class="btn secondary" type="button" id="cancelEdit" hidden>취소</button>
+          <button class="btn" type="submit" id="memberSubmit">추가</button>
+        </div>
+      </form>
+
+      <details id="bulkBox" class="panel" hidden>
+        <summary><b>여러 명 한 번에 추가</b></summary>
+        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할</b> 순서로 적고, 역할은 팀장 또는 팀원으로 씁니다.</p>
+        <label for="bulkText">명단<textarea id="bulkText" placeholder="1팀, 영업부, 홍길동, 팀장&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
+        <div class="actions"><button class="btn" type="button" id="bulkAdd">한 번에 추가</button></div>
+      </details>
+
+      <details id="aliasBox" class="panel" hidden>
+        <summary><b>팀 별칭</b></summary>
+        <p class="sub">표 보기에서 팀 이름 아래에 괄호로 보이는 이름이에요(예: 기획팀). 비워 두면 안 보여요.</p>
+        <div id="aliasList" class="aliaslist"></div>
+        <div class="actions"><button class="btn" type="button" id="aliasSave">별칭 저장</button></div>
+      </details>
+
+      <div class="rtoolbar" id="rosterBar" hidden>
+        <div class="segbtns" role="group" aria-label="명단 보기 방식">
+          <button type="button" data-rview="table" aria-pressed="true">표</button>
+          <button type="button" data-rview="card" aria-pressed="false">카드</button>
+        </div>
+      </div>
+      <div id="rosterList" class="stack"></div>
+    </section>
+
+    <section id="view-fruit" hidden>
+      <div><h2>🍇관리</h2><p class="sub" id="fruitSub"></p></div>
+
+      <form id="fruitForm" class="panel" hidden>
+        <h3 id="fruitFormTitle">🍇 추가</h3>
+        <div class="fields">
+          <label for="frName">이름<input id="frName" autocomplete="off" maxlength="40" required></label>
+          <label for="frLeader">회원<select id="frLeader" required></select></label>
+          <label for="frBd">시작일<input id="frBd" type="date"></label>
+          <label for="frCount" id="frCountLabel">지난달 횟수<input id="frCount" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="5"></label>
+        </div>
+        <div class="actions">
+          <button class="small danger" type="button" id="fruitDelete" hidden>삭제</button>
+          <button class="btn secondary" type="button" id="fruitCancel" hidden>취소</button>
+          <button class="btn" type="submit" id="fruitSubmit">추가</button>
+        </div>
+      </form>
+
+      <details id="fruitBulk" class="panel" hidden>
+        <summary><b>여러 명 한 번에 추가</b></summary>
+        <p class="sub" id="fruitBulkHelp"></p>
+        <label for="fruitBulkText">🍇<textarea id="fruitBulkText" placeholder="홍길동, 김철수, 3, 2026-06-29&#10;이영희, 박민수(2팀), , 2026-09-13"></textarea></label>
+        <div class="actions"><button class="btn" type="button" id="fruitBulkAdd">한 번에 추가</button></div>
+        <p class="sub" id="fruitBulkMsg" hidden></p>
+      </details>
+
+      <details id="fruitExc" class="panel" hidden>
+        <summary><b>예외 회원</b> <span class="sub" id="fruitExcCount"></span></summary>
+        <p class="sub">회원은 명단에 있는 사람 중에서 고릅니다. 명단에 없지만 회원으로 등록해야 하는 분만 여기 추가하세요. 예외에서 지우면 그분이 회원인 🍇 줄도 같이 지워집니다(명단에서 뺄 때와 같아요).</p>
+        <div class="row"><input id="fruitExcName" autocomplete="off" maxlength="40" placeholder="이름" aria-label="예외 회원 이름"><button class="btn" type="button" id="fruitExcAdd">추가</button></div>
+        <div id="fruitExcList" class="fpending"></div>
+      </details>
+
+      <div id="fruitList" class="stack"></div>
+    </section>
+  </main>
+</div>
+
+<nav class="tabbar" aria-label="화면">
+  <button type="button" data-tab="check"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>출석 체크</button>
+  <button type="button" data-tab="score"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>팀 점수</button>
+  <button type="button" data-tab="draw"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 002-2h12a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H6a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M10 6v12" stroke-dasharray="2 2"/></svg>추첨</button>
+  <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
+  <button type="button" data-tab="fruit"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="9" r="2.3"/><circle cx="12" cy="9" r="2.3"/><circle cx="16.5" cy="9" r="2.3"/><circle cx="9.75" cy="13.2" r="2.3"/><circle cx="14.25" cy="13.2" r="2.3"/><circle cx="12" cy="17.4" r="2.3"/><path d="M12 6.7V3.5M12 4.6c1.3-1.1 3-1.3 4.3-.7"/></svg>🍇관리</button>
+</nav>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<div id="imgModal" class="imgmodal" role="dialog" aria-modal="true" aria-labelledby="imgModalTitle" hidden>
+  <div class="imgbox">
+    <div class="imghead">
+      <h3 id="imgModalTitle">이미지</h3>
+      <button type="button" class="small" id="imgClose">닫기</button>
+    </div>
+    <p class="sub">아이폰은 이미지를 <b>길게 눌러 ‘사진 앱에 저장’</b>을 고르면 앨범에 저장돼요. 이미지를 누르면 원래 크기로 볼 수 있어요.</p>
+    <div class="imgscroll" id="imgScroll"><img id="imgPreview" alt=""></div>
+    <div class="actions">
+      <button type="button" class="btn secondary" id="imgShare" hidden>공유</button>
+      <button type="button" class="btn" id="imgDownload">PNG 파일로 받기</button>
+    </div>
+  </div>
+</div>
+
+<div id="stage" class="stage" role="dialog" aria-modal="true" aria-labelledby="stageTitle" hidden>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div class="stage-top">
+    <span class="stage-month" id="stageMonth"></span>
+    <button type="button" class="stage-icon" id="stageSound" aria-label="효과음 끄기">
+      <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></svg>
+      <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button type="button" class="stage-icon" id="stageClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="stage-main">
+    <p class="stage-title" id="stageTitle"></p>
+    <div class="reel" id="reel" aria-hidden="true">
+      <div class="reel-win"><div class="reel-strip" id="reelStrip"></div></div>
+      <div class="reel-mark"></div>
+    </div>
+    <p class="stage-who" id="stageWho" aria-live="polite"></p>
+    <ol class="stage-list" id="stageList"></ol>
+  </div>
+  <div class="stage-actions"><button type="button" class="btn stage-btn" id="stageNext">다음 당첨자 뽑기</button></div>
+</div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="store.js"></script>
+<script>
+(function () {
+  "use strict";
+  const WD = ["일", "월", "화", "수", "목", "금", "토"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const $ = (s) => document.querySelector(s);
+  const now = new Date();
+  const todayYm = now.getFullYear() + "-" + pad(now.getMonth() + 1);
+  const todayD = now.getDate();
+
+  function loadPref(k, d) { try { return localStorage.getItem("att." + k) || d; } catch (e) { return d; } }
+  function savePref(k, v) { try { if (v == null) localStorage.removeItem("att." + k); else localStorage.setItem("att." + k, v); } catch (e) {} }
+
+  const state = {
+    ym: todayYm, day: todayD,
+    team: loadPref("team", "all"),
+    tab: loadPref("tab", "check"),
+    members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
+    startDate: "",
+    drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [], teamAlias: {}, rosterView: loadPref("rosterView", "table"),
+    loaded: false, error: "", lastBackup: "",
+    pending: 0, editingId: null, seq: 0,
+    fruits: [], fruitExc: [], fruitEditId: null,
+  };
+  if (!["check", "score", "draw", "roster", "fruit"].includes(state.tab)) state.tab = "check";
+  // 이 폰 한 대에서 관리자 한 사람이 쓰는 앱이라 언제나 관리자입니다.
+  const isAdmin = () => true;
+  const canTickTeam = () => true;
+
+  // ---------- 저장소 호출 (store.js — 이 폰 안) ----------
+  function api(name, ...args) {
+    return new Promise((resolve) => resolve(AttStore[name](...args)));
+  }
+  function errMsg(e) { return String((e && e.message) || e || "알 수 없는 오류").replace(/^(Exception|Error):\s*/, ""); }
+  function handleErr(e) {
+    const m = errMsg(e);
+    toast(m);
+  }
+
+  // ---------- 날짜 ----------
+  function ymParts(ym) { const [y, m] = ym.split("-").map(Number); return { y, m }; }
+  function dim(ym) { const { y, m } = ymParts(ym); return new Date(y, m, 0).getDate(); }
+  function wday(ym, d) { const { y, m } = ymParts(ym); return new Date(y, m - 1, d).getDay(); }
+  function shiftYm(ym, k) { const { y, m } = ymParts(ym); const dt = new Date(y, m - 1 + k, 1); return dt.getFullYear() + "-" + pad(dt.getMonth() + 1); }
+  function isHoliday(ym, d) { return state.holidays.has(ym + "-" + pad(d)); }
+  function isFuture(ym, d) { if (ym > todayYm) return true; if (ym < todayYm) return false; return d > todayD; }
+  function beforeStart(ym, d) { return !!state.startDate && ym + "-" + pad(d) < state.startDate; }
+  function isWorkday(ym, d) { const w = wday(ym, d); return w >= 1 && w <= 5 && !isHoliday(ym, d) && !beforeStart(ym, d); }
+  function startLabel() { const [, m, d] = state.startDate.split("-").map(Number); return m + "월 " + d + "일"; }
+  function itemsFor(ym, d) { if (!isWorkday(ym, d)) return []; return wday(ym, d) === 3 ? ["P", "M", "W"] : ["P", "M"]; }
+  function defaultDay(ym) {
+    if (ym === todayYm) return todayD;
+    for (let d = 1; d <= dim(ym); d++) if (isWorkday(ym, d)) return d;
+    return 1;
+  }
+
+  // ---------- 도우미 ----------
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat()) {
+      if (c == null || c === false) continue;
+      e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return e;
+  }
+  function fmt(x) {
+    const r = Math.round(x * 10) / 10;
+    const s = Number.isInteger(r) ? String(Math.abs(r)) : Math.abs(r).toFixed(1);
+    return (r < 0 ? "−" : "") + s;
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const t = $("#toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+  }
+  function teamsOf(list) { return [...new Set(list.map((m) => m.team))].sort((a, b) => a.localeCompare(b, "ko")); }
+  function sortMembers(list) {
+    return list.slice().sort((a, b) =>
+      a.team.localeCompare(b.team, "ko") ||
+      (a.role === "leader" ? 0 : 1) - (b.role === "leader" ? 0 : 1) ||
+      a.name.localeCompare(b.name, "ko") ||
+      (a.order || 0) - (b.order || 0));
+  }
+  function getChecks(mid, d) { const r = state.att[mid]; return (r && r[pad(d)]) || ""; }
+  function armButton(btn, label, armedLabel, action) {
+    let armed = null;
+    btn.addEventListener("click", () => {
+      if (!armed) {
+        btn.classList.add("armed"); btn.textContent = armedLabel;
+        armed = setTimeout(() => { armed = null; btn.classList.remove("armed"); btn.textContent = label; }, 3000);
+        return;
+      }
+      clearTimeout(armed); armed = null;
+      action();
+    });
+    return btn;
+  }
+
+  // ---------- 불러오기 ----------
+  async function load(quiet) {
+    const ym = state.ym, seq = ++state.seq;
+    try {
+      const s = await api("getState", ym);
+      if (seq !== state.seq || ym !== state.ym) return;
+      if (state.pending > 0) return;
+      state.members = s.members || [];
+      state.att = s.att || {};
+      state.points = s.points || state.points;
+      state.holidays = new Set(s.holidays || []);
+      state.startDate = s.startDate || "";
+      state.drawCfg = s.drawCfg || state.drawCfg;
+      state.draws = s.draws || [];
+      state.pastWinners = s.pastWinners || [];
+      state.teamAlias = s.teamAlias || {};
+      state.fruits = s.fruits || [];
+      state.fruitExc = s.fruitExceptions || [];
+      state.lastBackup = s.lastBackup || "";
+      state.loaded = true; state.error = "";
+    } catch (e) {
+      if (seq !== state.seq) return;
+      if (!quiet || !state.loaded) state.error = errMsg(e);
+    }
+    renderAll();
+  }
+
+  // ---------- 설정 · 백업 ----------
+  function openSettings(open) {
+    $("#setPanel").hidden = !open;
+    $("#roleBtn").setAttribute("aria-expanded", String(open));
+    if (open) { renderSettings(); window.scrollTo(0, 0); }
+  }
+  function daysSince(t) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || "");
+    if (!m) return null;
+    const d = new Date();
+    return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(+m[1], +m[2] - 1, +m[3])) / 86400000);
+  }
+  function renderSettings() {
+    if ($("#setPanel").hidden) return;
+    const n = daysSince(state.lastBackup);
+    $("#backupInfo").textContent = n === null ? "아직 백업한 적이 없어요."
+      : "마지막 백업: " + state.lastBackup.slice(0, 16) + (n === 0 ? " (오늘)" : " (" + n + "일 전)");
+    if (!$("#drawCfgForm").contains(document.activeElement)) {
+      $("#cfgMul").value = state.drawCfg.perfectMul;
+      $("#cfgExcl").value = state.drawCfg.excludeMonths;
+    }
+  }
+  $("#roleBtn").addEventListener("click", () => openSettings($("#setPanel").hidden));
+  $("#setClose").addEventListener("click", () => openSettings(false));
+
+  const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+  }
+
+  // 백업: 파일을 먼저 만들고, 저장 버튼은 따로 누르게 합니다(아이폰 공유 창은 누른 그 순간에만 열려요).
+  $("#backupBtn").addEventListener("click", async () => {
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 앱을 다시 열어주세요."); return; }
+    const btn = $("#backupBtn"); btn.disabled = true;
+    try {
+      const sheets = await api("exportSheets");
+      const wb = XLSX.utils.book_new();
+      for (const [name, rows] of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
+      const d = new Date();
+      const name = "출석부_백업_" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + ".xlsx";
+      const blob = new Blob([XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: XLSX_TYPE });
+      const file = new File([blob], name, { type: XLSX_TYPE });
+      let canShare = false;
+      try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })) && matchMedia("(pointer: coarse)").matches; } catch (e) {}
+      const box = $("#backupReady");
+      box.replaceChildren(...[
+        el("span", { class: "sub", text: name + " 준비됐어요." }),
+        canShare ? el("button", { type: "button", class: "btn", text: "파일에 저장",
+          onclick: async () => {
+            try { await navigator.share({ files: [file] }); }
+            catch (e) { if (e && e.name !== "AbortError") downloadBlob(blob, name); }
+          } }) : null,
+        el("button", { type: "button", class: canShare ? "btn secondary" : "btn", text: "다운로드", onclick: () => downloadBlob(blob, name) }),
+      ].filter(Boolean));
+      box.hidden = false;
+      await load(true);
+      toast(canShare ? "‘파일에 저장’을 누르고 ‘나의 iPhone’을 고르세요." : "백업 파일이 준비됐어요.");
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // 되살리기: 파일을 읽어 미리보기 → ‘정말 바꾸기’를 두 번 눌러야 바꿉니다.
+  let restorePlan = null;
+  $("#restoreFile").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 앱을 다시 열어주세요."); return; }
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+      const sheets = {};
+      for (const n of wb.SheetNames) sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" });
+      restorePlan = { name: file.name, sheets, summary: await api("previewSheets", sheets) };
+    } catch (e) { restorePlan = null; toast(errMsg(e) || "파일을 읽지 못했어요."); }
+    renderRestore();
+  });
+  function renderRestore() {
+    const box = $("#restorePreview");
+    box.replaceChildren();
+    if (!restorePlan) { box.hidden = true; return; }
+    box.hidden = false;
+    const s = restorePlan.summary, mo = s.months;
+    const go = el("button", { type: "button", class: "btn", id: "restoreGo", text: "지금 데이터 지우고 되살리기" });
+    armButton(go, "지금 데이터 지우고 되살리기", "정말 바꾸기", runRestore);
+    box.append(
+      el("h3", { text: restorePlan.name }),
+      el("ul", {},
+        el("li", { text: "명단 " + s.teams + "팀 " + s.members + "명" }),
+        el("li", { text: "출석 " + (mo.length ? mo.length + "개월(" + mo[0] + (mo.length > 1 ? " ~ " + mo[mo.length - 1] : "") + ") · 체크 " + s.checks + "개" : "없음") }),
+        el("li", { text: "추첨기록 " + s.draws + "번 · 🍇 " + s.fruits + "줄 · 예외 회원 " + s.exceptions + "명 · 휴일 " + s.holidays + "일" })),
+      el("p", { class: "sub", text: "지금 이 폰에 있는 데이터는 모두 지워져요. 필요하면 먼저 위에서 백업 파일을 만들어 두세요." }),
+      el("div", { class: "actions" },
+        el("button", { type: "button", class: "btn secondary", text: "취소", onclick: () => { restorePlan = null; renderRestore(); } }),
+        go));
+  }
+  async function runRestore() {
+    if (!restorePlan) return;
+    const go = $("#restoreGo"); if (go) go.disabled = true;
+    try {
+      const s = await api("restoreSheets", restorePlan.sheets);
+      restorePlan = null; renderRestore();
+      $("#aliasList").dataset.key = ""; $("#frLeader").dataset.key = "";
+      toast("되살렸어요. 명단 " + s.members + "명, 출석 " + s.months.length + "개월.");
+      state.day = defaultDay(state.ym);
+      await load();
+    } catch (e) { handleErr(e); if (go) go.disabled = false; }
+  }
+
+  $("#drawCfgForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      state.drawCfg = await api("saveDrawCfg", { perfectMul: $("#cfgMul").value, excludeMonths: $("#cfgExcl").value });
+      document.activeElement.blur();
+      toast("고급 설정을 저장했어요.");
+      await load(true);
+    } catch (e) { handleErr(e); }
+  });
+
+  // ---------- 체크 쓰기 (칸마다 한 번에 하나씩) ----------
+  const cellQ = new Map(), cellBusy = new Set();
+  function queueCell(job) {
+    const k = job.ym + "|" + job.id + "|" + job.dd;
+    cellQ.set(k, job);
+    if (!cellBusy.has(k)) pumpCell(k);
+  }
+  async function pumpCell(k) {
+    cellBusy.add(k); state.pending++;
+    let failed = false;
+    while (cellQ.has(k)) {
+      const job = cellQ.get(k); cellQ.delete(k);
+      try { await api("setCheck", job.ym, job.id, job.dd, job.val); }
+      catch (e) { failed = true; handleErr(e); }
+    }
+    cellBusy.delete(k); state.pending--;
+    if (failed && state.pending === 0) load(true);
+  }
+  function toggle(m, d, letter) {
+    if (!canTickTeam(m.team)) return;
+    const cur = getChecks(m.id, d);
+    const on = new Set(cur);
+    if (on.has(letter)) on.delete(letter);
+    else {
+      on.add(letter);
+      if (letter === "P") on.delete("M");
+      if (letter === "M") on.delete("P");
+    }
+    const next = ["P", "M", "W"].filter((x) => on.has(x)).join("");
+    const rec = { ...(state.att[m.id] || {}) };
+    if (next) rec[pad(d)] = next; else delete rec[pad(d)];
+    state.att[m.id] = rec;
+    queueCell({ ym: state.ym, id: m.id, dd: pad(d), val: next });
+    renderCheck(); renderDays();
+  }
+
+  // ---------- 점수 ----------
+  function computeScores() {
+    const ym = state.ym, n = dim(ym), pts = state.points;
+    const days = [];
+    for (let d = 1; d <= n; d++) if (isWorkday(ym, d) && !isFuture(ym, d)) days.push(d);
+    const weds = days.filter((d) => wday(ym, d) === 3);
+    const teams = new Map();
+    for (const m of sortMembers(state.members)) {
+      let p = 0, mm = 0, ad = 0, w = 0;
+      for (const d of days) {
+        const c = getChecks(m.id, d);
+        const hp = c.includes("P"), hm = c.includes("M");
+        if (hp) p++;
+        if (hm) mm++;
+        if (hp || hm) ad++;
+        if (wday(ym, d) === 3 && c.includes("W")) w++;
+      }
+      const leader = m.role === "leader";
+      const a = leader ? 0 : ad * pts.aMember;
+      const pen = leader ? (days.length - ad) * pts.aLeader : 0;
+      const b = w * pts.b;
+      if (!teams.has(m.team)) teams.set(m.team, { team: m.team, people: [], bonus: 0, penalty: 0 });
+      const t = teams.get(m.team);
+      t.people.push({ m, p, mm, ad, w, total: a + b + pen });
+      t.bonus += a + b; t.penalty += pen;
+    }
+    const list = [...teams.values()];
+    const avg = list.length ? state.members.length / list.length : 0;
+    for (const t of list) {
+      t.size = t.people.length;
+      t.adj = t.bonus / t.size * avg;
+      t.final = t.adj + t.penalty;
+    }
+    list.sort((a, b) => b.final - a.final || a.team.localeCompare(b.team, "ko"));
+    return { list, avg, days, weds };
+  }
+
+  // ---------- 그리기 ----------
+  function renderAll() {
+    renderHeader(); renderDays(); renderTabs(); renderNotice(); renderSettings();
+    if (state.tab === "check") renderCheck();
+    if (state.tab === "score") renderScore();
+    if (state.tab === "draw") renderDraw();
+    if (state.tab === "roster") renderRoster();
+    if (state.tab === "fruit") renderFruit();
+  }
+
+  function renderHeader() {
+    const { y, m } = ymParts(state.ym);
+    $("#monthLabel").textContent = y + "년 " + m + "월";
+  }
+
+  function renderNotice() {
+    let msg = "", warn = false;
+    if (state.error) { msg = "불러오지 못했어요. " + state.error; warn = true; }
+    else if (state.loaded && state.members.length) {
+      // 백업한 지 30일이 넘으면 알려줍니다.
+      const n = daysSince(state.lastBackup);
+      if (n === null || n >= 30) msg = (n === null ? "아직 백업한 적이 없어요." : "마지막 백업이 " + n + "일 전이에요.") + " 위의 ‘설정 · 백업’에서 백업 파일을 만들어 두세요.";
+    }
+    $("#noticeText").textContent = msg;
+    $("#notice").hidden = !msg;
+    $("#notice").classList.toggle("warn", warn);
+    $("#retryBtn").hidden = !state.error;
+  }
+  $("#retryBtn").addEventListener("click", () => { state.error = ""; renderNotice(); load(); });
+
+  let lastStripKey = "";
+  function renderDays() {
+    const box = $("#days");
+    box.hidden = state.tab !== "check";
+    if (box.hidden) return;
+    box.replaceChildren();
+    const ym = state.ym;
+    let selBtn = null;
+    for (let d = 1; d <= dim(ym); d++) {
+      const w = wday(ym, d);
+      const off = !isWorkday(ym, d);
+      const has = !off && state.members.some((m) => getChecks(m.id, d));
+      const cls = ["day", w === 3 && !off ? "wed" : "", off ? "off" : "", isHoliday(ym, d) ? "hol" : "",
+        isFuture(ym, d) ? "future" : "", ym === todayYm && d === todayD ? "today" : "",
+        d === state.day ? "sel" : "", has ? "has" : ""].filter(Boolean).join(" ");
+      const b = el("button", { type: "button", class: cls, "aria-pressed": String(d === state.day),
+        "aria-label": d + "일 " + WD[w] + "요일" + (isHoliday(ym, d) ? " 휴일" : ""),
+        onclick: () => { state.day = d; renderDays(); renderCheck(); } },
+        el("span", { class: "wd", text: WD[w] }), el("span", { class: "dn", text: d }), el("span", { class: "dot" }));
+      if (d === state.day) selBtn = b;
+      box.append(b);
+    }
+    const key = ym + "|" + state.tab;
+    if (selBtn && key !== lastStripKey) {
+      lastStripKey = key;
+      requestAnimationFrame(() => { box.scrollLeft = selBtn.offsetLeft - box.clientWidth / 2 + selBtn.clientWidth / 2; });
+    }
+  }
+
+  function renderTabs() {
+    for (const b of document.querySelectorAll(".tabbar button")) {
+      if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    }
+    $("#view-check").hidden = state.tab !== "check";
+    $("#view-score").hidden = state.tab !== "score";
+    $("#view-draw").hidden = state.tab !== "draw";
+    $("#view-roster").hidden = state.tab !== "roster";
+    $("#view-fruit").hidden = state.tab !== "fruit";
+  }
+
+  function emptyBox(title, body) { return el("div", { class: "empty" }, el("strong", { text: title }), body); }
+  function loadingOrEmpty() {
+    if (!state.loaded) return emptyBox(state.error ? "불러오지 못했어요" : "불러오는 중이에요", state.error ? "위의 ‘다시 불러오기’를 눌러주세요." : "잠시만 기다려 주세요.");
+    if (!state.members.length) return emptyBox("아직 명단이 없어요",
+      isAdmin() ? "아래 ‘명단’ 탭에서 사람을 추가하거나, 위의 ‘설정 · 백업’에서 백업 파일(예전 구글 시트에서 받은 엑셀도 돼요)을 불러오세요."
+                : "관리자가 명단을 등록하면 여기서 날짜별로 P·M·W를 체크할 수 있어요.");
+    return null;
+  }
+
+  function renderCheck() {
+    const ym = state.ym, d = state.day, w = wday(ym, d);
+    const { m } = ymParts(ym);
+    $("#dayTitle").textContent = m + "월 " + d + "일 (" + WD[w] + ")";
+    const items = itemsFor(ym, d);
+    let sub;
+    const pre = beforeStart(ym, d);
+    if (w === 0 || w === 6) sub = "주말이라 체크할 모임이 없어요";
+    else if (pre) sub = "점수 시작일(" + startLabel() + ") 전이라 점수에 넣지 않아요";
+    else if (isHoliday(ym, d)) sub = "휴일이라 점수에 넣지 않아요";
+    else if (isFuture(ym, d)) sub = "아직 오지 않은 날이에요";
+    else sub = w === 3 ? "A미션 P 또는 M  ·  B미션 W" : "A미션 P 또는 M (하루에 하나)";
+    $("#daySub").textContent = sub;
+
+    const hb = $("#holidayBtn");
+    hb.hidden = !(isAdmin() && w >= 1 && w <= 5 && !pre);
+    hb.textContent = isHoliday(ym, d) ? "휴일 해제" : "휴일로 지정";
+
+    const teams = teamsOf(state.members);
+    if (state.team !== "all" && !teams.includes(state.team)) state.team = "all";
+    const chips = $("#teamChips");
+    chips.replaceChildren();
+    chips.hidden = teams.length < 2;
+    for (const t of ["all", ...teams]) {
+      chips.append(el("button", { type: "button", class: "chip", "aria-pressed": String(state.team === t), text: t === "all" ? "전체" : t,
+        onclick: () => { state.team = t; savePref("team", t); renderCheck(); } }));
+    }
+
+    const list = $("#checkList");
+    list.replaceChildren();
+    const blank = loadingOrEmpty();
+    if (blank) { list.append(blank); return; }
+    if (!items.length) {
+      list.append(emptyBox(w === 0 || w === 6 ? "주말이에요" : pre ? "점수 시작 전이에요" : "휴일이에요",
+        pre ? startLabel() + "부터 체크하고 점수에 넣어요." : "위 날짜 띠에서 평일을 골라주세요."));
+      return;
+    }
+    const future = isFuture(ym, d);
+    const tallyOf = (people) => el("span", { class: "tally" },
+      items.map((it) => el("span", { text: it + " " + people.filter((p) => getChecks(p.id, d).includes(it)).length + "/" + people.length })));
+    // 전체 합계: 팀 버튼과 상관없이 항상 전체 인원 기준
+    list.append(el("div", { class: "team total" }, el("div", { class: "teamhead" },
+      el("h3", {}, "전체", el("small", { text: state.members.length + "명" })), tallyOf(state.members))));
+    const shown = sortMembers(state.members).filter((x) => state.team === "all" || x.team === state.team);
+    for (const t of teamsOf(shown)) {
+      const people = shown.filter((x) => x.team === t);
+      const canTick = !future && canTickTeam(t);
+      const tally = tallyOf(people);
+      const card = el("div", { class: "team" }, el("div", { class: "teamhead" }, el("h3", { text: t }), tally));
+      for (const p of people) {
+        const c = getChecks(p.id, d);
+        card.append(el("div", { class: "person" },
+          el("div", { class: "who" },
+            el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
+            p.dept ? el("div", { class: "dp", text: p.dept }) : null),
+          el("div", { class: "toggles" }, items.map((it) =>
+            el("button", { type: "button", class: "tg " + it, "aria-pressed": String(c.includes(it)),
+              "aria-label": p.name + " " + it, disabled: !canTick, text: it,
+              onclick: () => toggle(p, d, it) })))));
+      }
+      list.append(card);
+    }
+  }
+
+  function renderScore() {
+    const pts = state.points;
+    $("#hAm").textContent = "+" + fmt(pts.aMember);
+    $("#hAl").textContent = fmt(pts.aLeader);
+    $("#hB").textContent = "+" + fmt(pts.b);
+    const form = $("#pointsForm");
+    form.hidden = !isAdmin();
+    if (!form.contains(document.activeElement)) {
+      $("#ptAm").value = pts.aMember; $("#ptAl").value = pts.aLeader; $("#ptB").value = pts.b;
+      $("#ptStart").value = state.startDate;
+    }
+    const box = $("#scoreList");
+    box.replaceChildren();
+    const blank = loadingOrEmpty();
+    const { m } = ymParts(state.ym);
+    if (blank) { $("#scoreSub").textContent = ""; box.append(blank); return; }
+    const { list, avg, days, weds } = computeScores();
+    if (!days.length) {
+      $("#scoreSub").textContent = m + "월은 아직 집계할 날이 없어요";
+      box.append(emptyBox("아직 집계할 날이 없어요", "평일이 지나면 점수가 쌓입니다."));
+      return;
+    }
+    $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + fmt(avg) + "명";
+    list.forEach((t, i) => {
+      const leaders = t.people.filter((x) => x.m.role === "leader").map((x) => x.m.name);
+      const table = el("table", {},
+        el("thead", {}, el("tr", {}, ["이름", "A일수", "P", "M", "W", "점수"].map((h) => el("th", { text: h })))),
+        el("tbody", {}, t.people.map((x) => el("tr", {},
+          el("td", { text: x.m.name + (x.m.role === "leader" ? " (팀장)" : "") }),
+          el("td", { text: x.ad + "/" + days.length }),
+          el("td", { text: x.p }),
+          el("td", { text: x.mm }),
+          el("td", { text: x.w + "/" + weds.length }),
+          el("td", { class: x.total < 0 ? "neg" : x.total > 0 ? "pos" : "", text: (x.total > 0 ? "+" : "") + fmt(x.total) })))));
+      box.append(el("div", { class: "score" + (i === 0 ? " first" : "") },
+        el("div", { class: "srow" },
+          el("div", { class: "rank", text: (i + 1) + "위" }),
+          el("div", { class: "sname" }, el("h3", { text: t.team }),
+            el("p", { class: "sub", text: t.size + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
+          el("div", { class: "final", text: fmt(t.final) })),
+        el("div", { class: "calc" },
+          el("span", { text: "가산점 " + fmt(t.bonus) + " ÷ " + t.size + "명 × " + fmt(avg) + "명 = " + fmt(t.adj) }),
+          el("span", { class: t.penalty < 0 ? "neg" : "", text: "팀장 감점 " + fmt(t.penalty) })),
+        el("details", {}, el("summary", { text: "사람별 보기" }), el("div", { class: "tablewrap" }, table))));
+    });
+  }
+
+  function renderRoster() {
+    const admin = isAdmin();
+    const { m: mon } = ymParts(state.ym);
+    $("#uploadLabel").hidden = !admin;
+    $("#tplBtn").textContent = mon + "월 양식 받기";
+    $("#excelHelp").textContent = admin
+      ? mon + "월 양식에는 지금 명단과 이미 체크한 내용이 들어 있어요. 날짜 칸에 P 또는 M, 수요일에는 W까지 적어(예: P, MW) 저장한 뒤 올리세요. 명단에 없는 사람은 자동으로 추가되고, 올리기 전에 미리보기로 확인할 수 있어요."
+      : mon + "월 출석 내용을 엑셀 파일로 받을 수 있어요. 엑셀 올리기는 관리자만 할 수 있어요.";
+    $("#memberForm").hidden = !admin;
+    $("#bulkBox").hidden = !admin;
+
+    const teams = teamsOf(state.members);
+    $("#teamOptions").replaceChildren(...teams.map((t) => el("option", { value: t })));
+    $("#deptOptions").replaceChildren(...[...new Set(state.members.map((x) => x.dept).filter(Boolean))].map((t) => el("option", { value: t })));
+    $("#rosterSub").textContent = state.members.length ? teams.length + "팀 · " + state.members.length + "명" + (admin ? "" : " · 명단은 관리자만 바꿀 수 있어요") : "";
+
+    const box = $("#rosterList");
+    box.replaceChildren();
+    $("#rosterBar").hidden = true;
+    $("#aliasBox").hidden = !admin || !state.members.length;
+    if (!state.loaded) { box.append(loadingOrEmpty()); return; }
+    if (!state.members.length) {
+      box.append(emptyBox("아직 명단이 없어요", admin ? "위에서 한 명씩 추가하거나 ‘여러 명 한 번에 추가’에 붙여넣거나 엑셀을 올리세요." : "관리자가 명단을 등록하면 여기에 보입니다."));
+      return;
+    }
+    const sorted = sortMembers(state.members);
+    $("#rosterBar").hidden = false;
+    for (const b of document.querySelectorAll("[data-rview]")) b.setAttribute("aria-pressed", String(b.dataset.rview === state.rosterView));
+    if (admin) renderAliasForm(teams);
+    if (state.rosterView === "table") { box.append(rosterTable(teams, sorted)); return; }
+    for (const t of teams) {
+      const alias = state.teamAlias[t];
+      const card = el("div", { class: "rteam" }, el("div", { class: "teamhead" },
+        el("h3", null, t, alias ? el("small", { text: alias }) : null),
+        el("span", { class: "tally", text: sorted.filter((x) => x.team === t).length + "명" })));
+      for (const p of sorted.filter((x) => x.team === t)) {
+        const del = admin ? armButton(el("button", { type: "button", class: "small danger", text: "삭제" }), "삭제", "정말 삭제", async () => {
+          try {
+            const r = await api("deleteMember", p.id);
+            toast(p.name + " 님을 명단에서 뺐어요." + (r && r.fruits ? " 🍇관리에서 " + r.fruits + "줄도 지웠어요." : ""));
+            await load();
+          }
+          catch (e) { handleErr(e); }
+        }) : null;
+        card.append(el("div", { class: "rrow" },
+          el("div", { class: "who" },
+            el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
+            p.dept ? el("div", { class: "dp", text: p.dept }) : null),
+          admin ? el("div", { class: "rbtns" }, el("button", { type: "button", class: "small", text: "수정", onclick: () => startEdit(p) }), del) : null));
+      }
+      box.append(card);
+    }
+  }
+
+  // 명단 표: 팀이 열(지점 | 이름), 줄 번호는 팀 안 순서(팀장이 1번). 맨 아래 팀별 인원과 총인원.
+  function rosterTable(teams, sorted) {
+    const by = teams.map((t) => sorted.filter((x) => x.team === t));
+    const rows = Math.max(...by.map((l) => l.length));
+    const asOf = asOfText();
+    const body = [];
+    for (let i = 0; i < rows; i++) {
+      body.push(el("tr", null, el("th", { class: "no", scope: "row", text: i + 1 }),
+        by.flatMap((l) => l[i]
+          ? [el("td", { class: "dp", text: l[i].dept || "" }), el("td", { class: "nm", text: l[i].name })]
+          : [el("td"), el("td")])));
+    }
+    body.push(el("tr", { class: "sum" }, el("th", { class: "no", scope: "row", text: "인원" }),
+      by.map((l) => el("td", { colspan: 2, text: l.length }))));
+    body.push(el("tr", { class: "total" }, el("th", { class: "no", scope: "row", text: "총인원" }),
+      el("td", { colspan: teams.length * 2, text: sorted.length })));
+    return el("div", { class: "rsheet" },
+      el("div", { class: "rsheet-head" }, el("h3", { text: "팀별 회원 명단" }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: teams.length + "팀 · 총 " + sorted.length + "명 · " + asOf }),
+          el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장",
+            onclick: (ev) => openImage(ev, drawRosterImage, fileStamp("회원명단"), "명단 이미지", "팀별 회원 명단 표 이미지") }))),
+      el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
+        el("thead", null, el("tr", null, el("th", { class: "no", scope: "col" }),
+          teams.map((t) => el("th", { colspan: 2, scope: "colgroup" }, t, state.teamAlias[t] ? el("small", { text: "(" + state.teamAlias[t] + ")" }) : null)))),
+        el("tbody", null, body))));
+  }
+
+  function asOfText() {
+    const d = new Date();
+    return d.getFullYear() + "." + pad(d.getMonth() + 1) + "." + pad(d.getDate()) + ". 기준";
+  }
+
+  // 명단 표를 PNG로: 화면의 표와 같은 내용을 캔버스에 직접 그립니다.
+  // 화면 모드와 상관없이 흰 바탕, 2배 해상도. 넓은 표도 가로로 잘리지 않게 전체를 그립니다.
+  async function drawRosterImage() {
+    const teams = teamsOf(state.members), sorted = sortMembers(state.members);
+    const by = teams.map((t) => sorted.filter((x) => x.team === t));
+    const rows = Math.max(...by.map((l) => l.length));
+    try { await document.fonts.ready; } catch (e) {}
+    const FONT = '-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const C = { ink: "#14212A", muted: "#5B6972", line: "#C9D3DA", head: "#E1ECF1", sum: "#F2F5F7", total: "#DAE1E6", bg: "#FFFFFF" };
+    const font = (w, px) => w + " " + px + "px " + FONT;
+    const S = 2, PAD = 24, NO = 60, ROW = 42, HEAD = 58, TITLE = 60;
+    const g0 = document.createElement("canvas").getContext("2d");
+    const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
+
+    // 지점 칸: 길면 띄어쓰기에서 두 줄로, 그래도 넘치면 글자를 줄입니다.
+    const deptW = Math.round(Math.min(150, Math.max(90, ...sorted.map((p) => wOf(p.dept || "", font(400, 13)) + 22))));
+    const nameW = Math.round(Math.max(76, ...sorted.map((p) => wOf(p.name, font(700, 15)) + 24)));
+    function fitLines(t, max) {
+      for (let px = 13; px >= 9; px--) {
+        const f = font(400, px), words = t.split(/\s+/).filter(Boolean), lines = [];
+        let cur = "";
+        for (const w of words) {
+          const next = cur ? cur + " " + w : w;
+          if (!cur || wOf(next, f) <= max) cur = next; else { lines.push(cur); cur = w; }
+        }
+        if (cur) lines.push(cur);
+        if (lines.length <= 2 && lines.every((l) => wOf(l, f) <= max)) return { f, lines, px };
+      }
+      return { f: font(400, 9), lines: [t], px: 9 };
+    }
+
+    const teamW = deptW + nameW;
+    const tableW = NO + teamW * teams.length;
+    const W = PAD * 2 + tableW, H = PAD * 2 + TITLE + HEAD + ROW * (rows + 2);
+    const cv = document.createElement("canvas");
+    cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d");
+    g.scale(S, S);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    const text = (t, x, y, f, color, align) => { g.font = f; g.fillStyle = color; g.textAlign = align || "center"; g.fillText(String(t), x, y); };
+    const cell = (x, y, w, h, fill) => {
+      if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); }
+      g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
+    };
+
+    // 제목: 팀별 회원 명단 _ 2026.12.03. 기준 (가운데)
+    const t1 = "팀별 회원 명단", t2 = "  _ " + asOfText();
+    const w1 = wOf(t1, font(700, 22)), w2 = wOf(t2, font(400, 13));
+    const tx = PAD + (tableW - w1 - w2) / 2, ty = PAD + TITLE / 2 - 4;
+    text(t1, tx, ty, font(700, 22), C.ink, "left");
+    text(t2, tx + w1, ty + 3, font(400, 13), C.muted, "left");
+
+    let y = PAD + TITLE;
+    const x0 = PAD;
+    // 머리줄: 팀 이름 + (별칭)
+    cell(x0, y, NO, HEAD, C.bg);
+    teams.forEach((t, i) => {
+      const x = x0 + NO + teamW * i, alias = state.teamAlias[t];
+      cell(x, y, teamW, HEAD, C.head);
+      if (alias) {
+        text(t, x + teamW / 2, y + 22, font(700, 17), C.ink);
+        text("(" + alias + ")", x + teamW / 2, y + 41, font(600, 12), C.muted);
+      } else text(t, x + teamW / 2, y + HEAD / 2, font(700, 17), C.ink);
+    });
+    y += HEAD;
+    // 사람 줄
+    for (let r = 0; r < rows; r++) {
+      cell(x0, y, NO, ROW, C.bg);
+      text(r + 1, x0 + NO / 2, y + ROW / 2, font(600, 13), C.muted);
+      by.forEach((l, i) => {
+        const x = x0 + NO + teamW * i, p = l[r];
+        cell(x, y, deptW, ROW, C.bg);
+        cell(x + deptW, y, nameW, ROW, C.bg);
+        if (!p) return;
+        if (p.dept) {
+          const fit = fitLines(p.dept, deptW - 12), lh = fit.px + 3;
+          fit.lines.forEach((ln, k) => text(ln, x + deptW / 2, y + ROW / 2 + (k - (fit.lines.length - 1) / 2) * lh, fit.f, C.muted));
+        }
+        text(p.name, x + deptW + nameW / 2, y + ROW / 2, font(700, 15), C.ink);
+      });
+      y += ROW;
+    }
+    // 인원
+    cell(x0, y, NO, ROW, C.sum);
+    text("인원", x0 + NO / 2, y + ROW / 2, font(700, 13), C.ink);
+    by.forEach((l, i) => { const x = x0 + NO + teamW * i; cell(x, y, teamW, ROW, C.sum); text(l.length, x + teamW / 2, y + ROW / 2, font(700, 15), C.ink); });
+    y += ROW;
+    // 총인원 (가운데)
+    cell(x0, y, NO, ROW, C.total);
+    text("총인원", x0 + NO / 2, y + ROW / 2, font(700, 13), C.ink);
+    cell(x0 + NO, y, teamW * teams.length, ROW, C.total);
+    text(sorted.length, x0 + NO + teamW * teams.length / 2, y + ROW / 2, font(700, 15), C.ink);
+
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
+  }
+
+  // 이미지 미리보기 창(명단·🍇관리 공용). make()가 PNG Blob을 돌려줍니다.
+  let imgUrl = "", imgBlob = null, imgName = "";
+  async function openImage(ev, make, name, title, alt) {
+    const btn = ev && ev.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      imgBlob = await make();
+      imgName = name;
+      if (imgUrl) URL.revokeObjectURL(imgUrl);
+      imgUrl = URL.createObjectURL(imgBlob);
+      $("#imgModalTitle").textContent = title;
+      $("#imgPreview").alt = alt;
+      $("#imgPreview").src = imgUrl;
+      $("#imgScroll").classList.remove("full");
+      const file = new File([imgBlob], imgName, { type: "image/png" });
+      let canShare = false;
+      try { canShare = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+      $("#imgShare").hidden = !canShare;
+      $("#imgModal").hidden = false;
+      document.documentElement.classList.add("lock");
+      $("#imgClose").focus({ preventScroll: true });
+    } catch (e) { toast(errMsg(e)); }
+    if (btn) btn.disabled = false;
+  }
+  function fileStamp(prefix) {
+    const d = new Date();
+    return prefix + "_" + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + ".png";
+  }
+  function closeRosterImage() {
+    if ($("#imgModal").hidden) return;
+    $("#imgModal").hidden = true;
+    document.documentElement.classList.remove("lock");
+    $("#imgPreview").removeAttribute("src");
+    if (imgUrl) { URL.revokeObjectURL(imgUrl); imgUrl = ""; }
+    imgBlob = null;
+  }
+  $("#imgClose").addEventListener("click", closeRosterImage);
+  $("#imgModal").addEventListener("click", (ev) => { if (ev.target === ev.currentTarget) closeRosterImage(); });
+  $("#imgPreview").addEventListener("click", () => $("#imgScroll").classList.toggle("full"));
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeRosterImage(); });
+  $("#imgDownload").addEventListener("click", () => {
+    if (!imgUrl) return;
+    const a = el("a", { href: imgUrl, download: imgName });
+    document.body.append(a); a.click(); a.remove();
+  });
+  $("#imgShare").addEventListener("click", async () => {
+    if (!imgBlob) return;
+    try { await navigator.share({ files: [new File([imgBlob], imgName, { type: "image/png" })] }); }
+    catch (e) { if (e && e.name !== "AbortError") toast("공유가 막혔어요. 이미지를 길게 눌러 저장하거나 PNG 파일로 받아주세요."); }
+  });
+
+  function renderAliasForm(teams) {
+    const list = $("#aliasList");
+    // 입력 중에 다시 그려져 글자가 사라지지 않도록, 팀 구성이 바뀐 때만 새로 만듭니다.
+    const key = teams.join("|");
+    if (list.dataset.key === key) return;
+    list.dataset.key = key;
+    list.replaceChildren(...teams.map((t, i) => el("label", { for: "alias" + i }, t,
+      el("input", { id: "alias" + i, "data-team": t, value: state.teamAlias[t] || "", maxlength: 40, autocomplete: "off", placeholder: "예: 기획팀" }))));
+  }
+
+  for (const b of document.querySelectorAll("[data-rview]")) {
+    b.addEventListener("click", () => {
+      state.rosterView = b.dataset.rview; savePref("rosterView", state.rosterView); renderRoster();
+    });
+  }
+
+  $("#aliasSave").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const map = {};
+    for (const inp of $("#aliasList").querySelectorAll("input[data-team]")) map[inp.dataset.team] = inp.value.trim();
+    const btn = $("#aliasSave"); btn.disabled = true;
+    try {
+      state.teamAlias = (await api("saveTeamAlias", map)) || {};
+      $("#aliasList").dataset.key = "";
+      renderRoster();
+      toast("팀 별칭을 저장했어요.");
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // ---------- 🍇관리 ----------
+  // <fruit-logic> 시트·화면과 상관없는 순수 계산입니다. test-fruit.mjs가 이 부분만 떼어 시험합니다.
+  // 정렬: ym 달 횟수가 높은 순(빈칸은 0) → 시작일 최근 순(시작일이 빈 줄은 아래) → 이름 순
+  function sortFruits(list, ym) {
+    const n = (f) => Number((f.counts || {})[ym]) || 0;
+    return list.slice().sort((a, b) =>
+      n(b) - n(a) ||
+      (!a.bd - !b.bd) ||
+      (b.bd || "").localeCompare(a.bd || "") ||
+      a.name.localeCompare(b.name, "ko"));
+  }
+  // 붙여넣은 글 → [{line, name, leader, count, bd}]. 쉼표나 탭(엑셀 복사)으로 나눕니다.
+  // 순서는 표와 같이 이름, 회원, 횟수, 시작일. 셋째·넷째 칸은 날짜처럼 생긴 쪽을 시작일로 봅니다.
+  // 맨 앞 칸이 숫자뿐이면 표의 줄 번호(#)를 같이 복사한 것으로 보고 뺍니다.
+  function parseFruitLines(text) {
+    const isDate = (x) => /^\d{4}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2}\.?$/.test(x);
+    return String(text || "").split(/\r?\n/).map((l, i) => {
+      const cells = l.split(/\t|,/).map((x) => x.trim());
+      if (cells.length > 1 && /^\d+$/.test(cells[0])) cells.shift();
+      const [name = "", leader = "", c3 = "", c4 = ""] = cells;
+      const swap = isDate(c3) && !isDate(c4);
+      return { line: i + 1, name, leader, count: swap ? c4 : c3, bd: swap ? c3 : c4 };
+    }).filter((r) => r.name || r.leader || r.bd || r.count);
+  }
+  // 회원을 명단에서 찾지 못했고 승인도 안 된 줄을 회원 글자별로 묶습니다.
+  // inRoster: 괄호(팀) 뺀 이름이 명단에 있음 → 동명이인이나 팀 표기 문제라 승인 대신 직접 골라야 함.
+  function pendingLeaders(fruits, members) {
+    const names = new Set(members.map((m) => m.name)), by = new Map();
+    fruits.filter((f) => !f.leaderId && !f.ext).forEach((f) => by.set(f.leader, (by.get(f.leader) || 0) + 1));
+    return [...by].map(([leader, n]) => ({ leader, n, inRoster: names.has(leader.replace(/\s*\(.+\)$/, "").trim()) }))
+      .sort((a, b) => b.n - a.n || a.leader.localeCompare(b.leader, "ko"));
+  }
+  // </fruit-logic>
+
+  function prevYm() { return shiftYm(state.ym, -1); }
+  function countText(v) { return v == null ? "" : String(v); }
+
+  function renderFruit() {
+    const admin = isAdmin(), pm = ymParts(prevYm()).m;
+    $("#fruitForm").hidden = !admin;
+    $("#fruitBulk").hidden = !admin;
+    $("#fruitExc").hidden = !admin;
+    if (admin) renderFruitExc();
+    $("#frCountLabel").firstChild.textContent = pm + "월 횟수";
+    $("#fruitBulkHelp").textContent = "표와 같은 순서로 한 줄에 한 명씩 이름, 회원, " + pm + "월 횟수, 시작일을 적어요. 횟수와 시작일은 비워도 되고, 회원이 동명이인이면 박민수(2팀)처럼 팀을 붙여요. 명단·예외에서 찾지 못한 회원도 ‘확인’ 표시로 저장되고, 표 위에서 예외로 등록할 수 있어요. 엑셀에서 복사해 붙여넣어도 됩니다.";
+    if (admin) fillLeaderOptions();
+    $("#fruitSub").textContent = state.loaded
+      ? state.fruits.length + "명 · " + pm + "월 횟수 높은 순, 같으면 시작일 최근 순" + (admin ? " · 이름을 누르면 고칠 수 있어요" : "")
+      : "";
+    refreshFruitList();
+  }
+
+  // 횟수 칸에 입력하는 중에는 표를 다시 그리지 않습니다(줄이 움직이거나 입력이 끊기지 않게).
+  let fruitDirty = false;
+  function countFocused() { const a = document.activeElement; return !!a && a.classList.contains("cnt") && $("#fruitList").contains(a); }
+  function refreshFruitList() {
+    if (countFocused()) { fruitDirty = true; return; }
+    fruitDirty = false;
+    const box = $("#fruitList");
+    box.replaceChildren();
+    if (!state.loaded) { box.append(loadingOrEmpty()); return; }
+    if (!state.fruits.length) {
+      box.append(emptyBox("아직 🍇가 없어요", isAdmin() ? "위에서 한 명씩 추가하거나 ‘여러 명 한 번에 추가’에 붙여넣으세요." : "관리자가 등록하면 여기에 보입니다."));
+      return;
+    }
+    if (isAdmin()) { const p = pendingPanel(); if (p) box.append(p); }
+    box.append(fruitTable());
+  }
+
+  // 관리자용: 회원 확인이 필요한 줄 안내. 명단에 없는 이름은 바로 예외 회원으로 등록할 수 있습니다.
+  function pendingPanel() {
+    const list = pendingLeaders(state.fruits, state.members);
+    if (!list.length) return null;
+    return el("div", { class: "panel fpending" },
+      el("h3", { text: "회원 확인 필요" }),
+      el("p", { class: "sub", text: "명단에서 회원을 찾지 못한 줄이에요. 명단에 없지만 회원으로 둘 분이면 예외로 등록하고, 명단에 있는 분이면 표에서 이름을 눌러 회원을 골라주세요." }),
+      ...list.map((x) => el("div", { class: "prow" },
+        el("span", null, el("b", { text: x.leader }), " · " + x.n + "줄"),
+        x.inRoster
+          ? el("span", { class: "sub", text: "명단에 같은 이름이 있어요 — 이름을 눌러 골라주세요" })
+          : el("button", { type: "button", class: "small", text: "예외로 등록", onclick: (ev) => addException(x.leader, ev.currentTarget) }))));
+  }
+  async function addException(name, btn) {
+    if (!isAdmin()) return;
+    name = String(name || "").trim();
+    if (!name) { toast("이름을 적어주세요."); return; }
+    btn.disabled = true;
+    try {
+      const r = await api("addFruitException", name);
+      toast(name + " 님을 예외 회원으로 등록했어요." + (r && r.linked ? " 🍇 " + r.linked + "줄과 이었어요." : ""));
+      $("#fruitExcName").value = "";
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  }
+  // 예외 회원 목록: 이름 · 🍇 줄 수 · 삭제(두 번 눌러 확인)
+  function renderFruitExc() {
+    const box = $("#fruitExcList"), list = state.fruitExc.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    $("#fruitExcCount").textContent = list.length ? list.length + "명" : "";
+    box.replaceChildren(...(list.length ? list.map((x) => {
+      const n = state.fruits.filter((f) => f.leaderId === x.id).length;
+      const del = el("button", { type: "button", class: "small danger", text: "삭제" });
+      armButton(del, "삭제", n ? "🍇 " + n + "줄도 삭제" : "정말 삭제", async () => {
+        del.disabled = true;
+        try {
+          const r = await api("deleteFruitException", x.id);
+          toast(x.name + " 님을 예외에서 뺐어요." + (r && r.fruits ? " 🍇 " + r.fruits + "줄도 지웠어요." : ""));
+          await load();
+        } catch (e) { handleErr(e); del.disabled = false; }
+      });
+      return el("div", { class: "prow" }, el("span", null, el("b", { text: x.name }), " · 🍇 " + n + "줄"), del);
+    }) : [el("p", { class: "sub", text: "아직 예외 회원이 없어요." })]));
+  }
+  $("#fruitExcAdd").addEventListener("click", (ev) => addException($("#fruitExcName").value, ev.currentTarget));
+  $("#fruitExcName").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("#fruitExcAdd").click(); } });
+  $("#fruitList").addEventListener("focusout", () => setTimeout(() => { if (fruitDirty && !countFocused()) refreshFruitList(); }, 0));
+
+  function fruitTable() {
+    const admin = isAdmin(), pym = prevYm(), pm = ymParts(pym).m;
+    const list = sortFruits(state.fruits, pym);
+    const rows = list.map((f, i) => el("tr", null,
+      el("th", { class: "no", scope: "row", text: i + 1 }),
+      el("td", { class: "nm" }, admin ? el("button", { type: "button", class: "linkbtn", text: f.name, "aria-label": f.name + " 고치기", onclick: () => startFruitEdit(f) }) : f.name),
+      el("td", { class: "ld" }, f.leader,
+        admin && !f.leaderId && !f.ext ? el("span", { class: "badge warnb", text: "확인", title: "회원을 명단에서 찾지 못했어요. 위 ‘회원 확인 필요’에서 예외로 등록하거나 이름을 눌러 회원을 골라주세요." }) : null,
+        admin && f.ext ? el("span", { class: "badge extb", text: "예외", title: "명단에 없지만 예외로 등록한 회원이에요." }) : null),
+      el("td", { class: "ct" }, admin ? countInput(f, pym, pm) : countText(f.counts[pym])),
+      el("td", { class: "bd", text: f.bd || "" })));
+    return el("div", { class: "rsheet fsheet" },
+      el("div", { class: "rsheet-head" }, el("h3", { text: "🍇관리" }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: list.length + "명 · " + asOfText() }),
+          el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장",
+            onclick: (ev) => openImage(ev, drawFruitImage, fileStamp("🍇관리"), "🍇관리 이미지", "🍇관리 표 이미지") }))),
+      el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
+        el("thead", null, el("tr", null, el("th", { class: "no", scope: "col" }),
+          ["이름", "회원", pm + "월", "시작일"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", null, rows))));
+  }
+
+  function countInput(f, ym, m) {
+    const inp = el("input", { class: "cnt", type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: 5, autocomplete: "off",
+      value: countText(f.counts[ym]), "aria-label": f.name + " " + m + "월 횟수" });
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") inp.blur(); });
+    inp.addEventListener("change", () => saveCount(f, ym, inp));
+    return inp;
+  }
+  async function saveCount(f, ym, inp) {
+    const raw = inp.value.trim(), prev = f.counts[ym];
+    if (raw !== "" && !/^\d{1,5}$/.test(raw)) { toast("횟수는 0 이상의 정수로 적어주세요."); inp.value = countText(prev); return; }
+    const val = raw === "" ? "" : Number(raw);
+    if (val === "") delete f.counts[ym]; else f.counts[ym] = val;
+    refreshFruitList();
+    state.pending++;
+    try { await api("setFruitCount", f.id, ym, val); }
+    catch (e) {
+      if (prev == null) delete f.counts[ym]; else f.counts[ym] = prev;
+      handleErr(e); refreshFruitList();
+    }
+    state.pending--;
+  }
+
+  // 회원 고르기: 팀별로 묶은 명단. 입력 중 값이 사라지지 않게 명단이 바뀐 때만 새로 만듭니다.
+  function fillLeaderOptions() {
+    const sel = $("#frLeader");
+    const exc = state.fruitExc.slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const key = state.members.map((m) => m.id + "/" + m.team + "/" + m.name).join("|") + JSON.stringify(state.teamAlias) + JSON.stringify(exc);
+    if (sel.dataset.key === key) return;
+    sel.dataset.key = key;
+    const cur = sel.value, sorted = sortMembers(state.members);
+    sel.replaceChildren(el("option", { value: "", text: "회원 고르기" }),
+      ...teamsOf(state.members).map((t) => el("optgroup", { label: t + (state.teamAlias[t] ? " (" + state.teamAlias[t] + ")" : "") },
+        sorted.filter((m) => m.team === t).map((m) => el("option", { value: m.id, text: m.name })))),
+      ...(exc.length ? [el("optgroup", { label: "예외 (명단 밖)" }, exc.map((x) => el("option", { value: x.id, text: x.name })))] : []));
+    syncKeepOption();
+    sel.value = cur;
+    if (sel.value !== cur) sel.value = "";
+  }
+  // 회원을 찾지 못한(‘확인’) 줄을 고칠 때는 ‘지금 회원 그대로’ 항목을 맨 위에 둡니다(서버에 'keep'으로 보냄).
+  function syncKeepOption() {
+    const sel = $("#frLeader"), old = sel.querySelector('option[value="keep"]');
+    if (old) old.remove();
+    const f = state.fruitEditId && state.fruits.find((x) => x.id === state.fruitEditId);
+    if (!f || f.leaderId) return;
+    sel.insertBefore(el("option", { value: "keep", text: f.leader + " (확인 필요, 그대로 두기)" }), sel.options[1] || null);
+  }
+  function startFruitEdit(f) {
+    state.fruitEditId = f.id;
+    syncKeepOption();
+    $("#frName").value = f.name; $("#frLeader").value = f.leaderId || "keep"; $("#frBd").value = f.bd || "";
+    $("#frCount").value = countText(f.counts[prevYm()]);
+    $("#fruitFormTitle").textContent = f.name + " 고치기";
+    $("#fruitSubmit").textContent = "저장"; $("#fruitCancel").hidden = false; $("#fruitDelete").hidden = false;
+    $("#fruitForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function resetFruitForm() {
+    state.fruitEditId = null;
+    syncKeepOption();
+    $("#frName").value = ""; $("#frLeader").value = ""; $("#frBd").value = ""; $("#frCount").value = "";
+    $("#fruitFormTitle").textContent = "🍇 추가";
+    $("#fruitSubmit").textContent = "추가"; $("#fruitCancel").hidden = true; $("#fruitDelete").hidden = true;
+  }
+  $("#fruitCancel").addEventListener("click", resetFruitForm);
+  $("#fruitForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!isAdmin()) return;
+    const body = { id: state.fruitEditId, name: $("#frName").value.trim(), leaderId: $("#frLeader").value,
+      bd: $("#frBd").value, ym: prevYm(), count: $("#frCount").value.trim() };
+    if (!body.name) { toast("이름을 적어주세요."); return; }
+    if (!body.leaderId) { toast("회원을 골라주세요."); return; }
+    if (body.count !== "" && !/^\d{1,5}$/.test(body.count)) { toast("횟수는 0 이상의 정수로 적어주세요."); return; }
+    const btn = $("#fruitSubmit"); btn.disabled = true;
+    try {
+      await api("saveFruit", body);
+      toast(body.name + (state.fruitEditId ? " 님 정보를 저장했어요." : " 님을 추가했어요."));
+      resetFruitForm();
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+  armButton($("#fruitDelete"), "삭제", "정말 삭제", async () => {
+    const id = state.fruitEditId, name = $("#frName").value.trim();
+    if (!id || !isAdmin()) return;
+    try { await api("deleteFruit", id); toast(name + " 님 줄을 지웠어요."); resetFruitForm(); await load(); }
+    catch (e) { handleErr(e); }
+  });
+  $("#fruitBulkAdd").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const text = $("#fruitBulkText").value, list = parseFruitLines(text);
+    const msg = $("#fruitBulkMsg");
+    if (!list.length) { toast("추가할 줄이 없어요. ‘이름, 회원, 횟수, 시작일’ 순서로 적어주세요."); return; }
+    const btn = $("#fruitBulkAdd"); btn.disabled = true;
+    try {
+      const r = await api("bulkAddFruits", prevYm(), list);
+      const sk = (r && r.skipped) || [], lines = text.split(/\r?\n/);
+      // 건너뛴 줄만 남겨 두어 고쳐서 다시 넣을 수 있게 합니다.
+      $("#fruitBulkText").value = sk.map((x) => lines[x.line - 1] || "").join("\n");
+      msg.hidden = !sk.length;
+      msg.textContent = sk.length ? "건너뛴 줄(위에 남겨 뒀어요): " + sk.map((x) => x.line + "번째 " + x.why).join(" · ") : "";
+      const unk = (r && r.unknown) || [];
+      toast(r.added + "명을 추가했어요." + (unk.length ? " " + unk.length + "명은 회원을 명단·예외에서 못 찾아 ‘확인’으로 저장했어요." : "") + (sk.length ? " " + sk.length + "줄은 건너뛰었어요." : ""));
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // 🍇관리 표를 PNG로. 명단 이미지와 같은 모양(흰 바탕, 2배 해상도).
+  async function drawFruitImage() {
+    const pym = prevYm(), pm = ymParts(pym).m;
+    const list = sortFruits(state.fruits, pym);
+    try { await document.fonts.ready; } catch (e) {}
+    const FONT = '-apple-system, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const C = { ink: "#14212A", muted: "#5B6972", line: "#C9D3DA", head: "#E1ECF1", bg: "#FFFFFF" };
+    const font = (w, px) => w + " " + px + "px " + FONT;
+    const S = 2, PAD = 24, ROW = 40, HEAD = 46, TITLE = 60;
+    const g0 = document.createElement("canvas").getContext("2d");
+    const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
+    const cols = [
+      { h: "", w: 52 },
+      { h: "이름", w: Math.round(Math.max(120, ...list.map((f) => wOf(f.name, font(600, 15)) + 28))) },
+      { h: "회원", w: Math.round(Math.max(100, ...list.map((f) => wOf(f.leader, font(400, 15)) + 28))) },
+      { h: pm + "월", w: 76 },
+      { h: "시작일", w: Math.round(Math.max(124, wOf("0000-00-00", font(400, 15)) + 32)) },
+    ];
+    const tableW = cols.reduce((s, c) => s + c.w, 0);
+    const W = PAD * 2 + tableW, H = PAD * 2 + TITLE + HEAD + ROW * Math.max(list.length, 1);
+    const cv = document.createElement("canvas");
+    cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext("2d");
+    g.scale(S, S);
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+    g.textBaseline = "middle";
+    const text = (t, x, y, f, color, align) => { g.font = f; g.fillStyle = color; g.textAlign = align || "center"; g.fillText(String(t), x, y); };
+    const cell = (x, y, w, h, fill) => {
+      if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); }
+      g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
+    };
+
+    const t1 = "🍇관리", t2 = "  _ " + asOfText();
+    const w1 = wOf(t1, font(700, 22)), w2 = wOf(t2, font(400, 13));
+    const tx = PAD + (tableW - w1 - w2) / 2, ty = PAD + TITLE / 2 - 4;
+    text(t1, tx, ty, font(700, 22), C.ink, "left");
+    text(t2, tx + w1, ty + 3, font(400, 13), C.muted, "left");
+
+    let y = PAD + TITLE, x = PAD;
+    for (const c of cols) { cell(x, y, c.w, HEAD, c.h ? C.head : C.bg); if (c.h) text(c.h, x + c.w / 2, y + HEAD / 2, font(700, 15), C.ink); x += c.w; }
+    y += HEAD;
+    list.forEach((f, i) => {
+      const vals = [
+        [i + 1, font(600, 13), C.muted], [f.name, font(600, 15), C.ink], [f.leader, font(400, 15), C.ink],
+        [countText(f.counts[pym]), font(700, 15), C.ink], [f.bd || "", font(400, 15), C.ink],
+      ];
+      x = PAD;
+      cols.forEach((c, k) => { cell(x, y, c.w, ROW, C.bg); text(vals[k][0], x + c.w / 2, y + ROW / 2, vals[k][1], vals[k][2]); x += c.w; });
+      y += ROW;
+    });
+    if (!list.length) { cell(PAD, y, tableW, ROW, C.bg); text("아직 🍇가 없어요", PAD + tableW / 2, y + ROW / 2, font(400, 14), C.muted); }
+    return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 만들지 못했어요."))), "image/png"));
+  }
+
+  // ---------- 응모권 추첨 ----------
+  // <draw-logic> 시트·화면과 상관없는 순수 계산입니다. test-draw.mjs가 이 부분만 떼어 시험합니다.
+  // 개근 = 점수 인정일 전부에 P 또는 M을 한 사람 (‘개근’ 표시와 당첨 보장의 기준).
+  // 응모권 배수는 그중 인정일 전부를 M으로 채운 사람(M개근)만: 참여일 × 개근배수 (반올림).
+  // done = P 또는 M을 한 날 수, mDone = M을 한 날 수
+  function ticketsFor(done, mDone, totalDays, mul) {
+    const perfect = totalDays > 0 && done === totalDays;
+    const mPerfect = perfect && mDone === totalDays;
+    return { perfect, mPerfect, tickets: mPerfect ? Math.max(done, Math.round(done * mul)) : done };
+  }
+  // 응모권 수만큼 이름을 넣은 통에서 한 장 뽑기. rnd(n)은 0 이상 n 미만 정수.
+  function pickIndex(pool, rnd) {
+    let r = rnd(pool.reduce((s, e) => s + e.count, 0)), j = 0;
+    while (r >= pool[j].count) { r -= pool[j].count; j++; }
+    return j;
+  }
+  // entries: [{count, perfect, ...}] (바꾸지 않습니다)
+  // 당첨자 중 개근자가 한 명도 없으면 마지막 자리를 개근자끼리 다시 뽑아 바꿉니다.
+  function drawWinners(entries, k, dup, rnd) {
+    const pool = entries.filter((e) => e.count > 0).map((e) => ({ e, count: e.count }));
+    const winners = [];
+    for (let i = 0; i < k && pool.length; i++) {
+      const j = pickIndex(pool, rnd);
+      winners.push(pool[j].e);
+      if (dup) { if (!--pool[j].count) pool.splice(j, 1); }
+      else pool.splice(j, 1);
+    }
+    let swapped = false;
+    if (winners.length && !winners.some((w) => w.perfect)) {
+      const perfects = entries.filter((e) => e.perfect && e.count > 0).map((e) => ({ e, count: e.count }));
+      if (perfects.length) { winners[winners.length - 1] = perfects[pickIndex(perfects, rnd)].e; swapped = true; }
+    }
+    return { winners, swapped };
+  }
+  // 지난 당첨 기록과 사람 맞추기: ID가 있으면 ID로, ID가 없는 예전 기록은 ‘이름 (팀)’으로.
+  function wonBefore(m, past) {
+    const label = m.name + " (" + m.team + ")";
+    return past.find((p) => (p.id ? p.id === m.id : p.label === label)) || null;
+  }
+  // </draw-logic>
+
+  // 점수에 들어가는 날(평일, 휴일·시작일 전·오늘 이후 제외)에 P 또는 M을 한 날 하루 = 응모권 1장
+  function ticketList() {
+    const { days } = computeScores();
+    const cfg = state.drawCfg;
+    const excl = cfg.excludeMonths > 0 && $("#drawExcl").checked;
+    const list = [];
+    for (const m of sortMembers(state.members)) {
+      let done = 0, mDone = 0;
+      for (const d of days) {
+        const v = getChecks(m.id, d);
+        if (v.includes("P") || v.includes("M")) done++;
+        if (v.includes("M")) mDone++;
+      }
+      if (!done) continue;
+      const t = ticketsFor(done, mDone, days.length, cfg.perfectMul);
+      const past = excl ? wonBefore(m, state.pastWinners) : null;
+      list.push({ m, done, perfect: t.perfect, tickets: t.tickets, past, count: past ? 0 : t.tickets });
+    }
+    list.sort((a, b) => (a.past ? 1 : 0) - (b.past ? 1 : 0) || b.done - a.done ||
+      a.m.team.localeCompare(b.m.team, "ko") || a.m.name.localeCompare(b.m.name, "ko"));
+    return { list, days };
+  }
+
+  const monthOf = (ym) => Number(String(ym).slice(5)) + "월";
+  function shortTime(t) {
+    const x = /^\d{4}-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/.exec(String(t || ""));
+    return x ? Number(x[1]) + "/" + Number(x[2]) + " " + x[3] : String(t || "");
+  }
+
+  let drawRun = 0, lastWinners = [], drawnFor = "";
+  function renderDraw() {
+    const { m } = ymParts(state.ym);
+    const cfg = state.drawCfg;
+    $("#drawForm").hidden = !isAdmin();
+    $("#drawExclWrap").hidden = !(cfg.excludeMonths > 0);
+    $("#drawExclText").textContent = (cfg.excludeMonths === 1 ? "지난 달" : "지난 " + cfg.excludeMonths + "개월") + " 당첨자 제외";
+    const box = $("#ticketList");
+    box.replaceChildren();
+    renderDrawLog();
+    const blank = loadingOrEmpty();
+    if (blank) {
+      $("#drawSub").textContent = "";
+      for (const id of ["#drawPeople", "#drawTotal", "#drawPerfect"]) $(id).textContent = "0";
+      box.append(blank); return;
+    }
+    const { list, days } = ticketList();
+    const live = list.filter((e) => e.count > 0);
+    // 응모권 수·확률은 화면에 드러내지 않고 참여일만 보여줍니다.
+    $("#drawPeople").textContent = live.length;
+    $("#drawTotal").textContent = live.reduce((s, e) => s + e.done, 0);
+    $("#drawPerfect").textContent = live.filter((e) => e.perfect).length;
+    $("#drawSub").textContent = days.length
+      ? m + "월 " + days[0] + "일–" + days[days.length - 1] + "일(" + days.length + "일) · P 또는 M을 한 날이 많을수록 당첨 확률이 높아요"
+      : m + "월은 아직 응모권이 없어요";
+    if (drawnFor && drawnFor !== state.ym) clearDrawResult();
+    if (!list.length) { box.append(emptyBox("아직 응모권이 없어요", "P나 M을 체크한 날이 생기면 여기에 이름별 참여일이 보여요.")); return; }
+    const max = Math.max(...list.map((e) => e.done));
+    box.append(el("div", { class: "tickets" }, list.map((e) => el("div", { class: "trow" + (e.past ? " out" : "") },
+      el("span", { class: "tn" }, e.m.name, " ", el("small", { text: e.m.team })),
+      el("span", { class: "barwrap" }, el("span", { class: "bar", style: "display:block;width:" + Math.max(3, Math.round(e.done / max * 100)) + "%" })),
+      el("span", { class: "tc" },
+        e.perfect ? el("span", { class: "badge", text: "개근" }) : null,
+        e.done + "일" + (e.past ? " · " + monthOf(e.past.ym) + " 당첨 제외" : ""))))));
+  }
+
+  // 지금 보는 달의 추첨기록 (최근 것부터). 맨 위 = 다음 달 ‘지난 당첨자 제외’에 쓰이는 최종 결과.
+  function renderDrawLog() {
+    const box = $("#drawLog");
+    box.replaceChildren();
+    if (!state.loaded || !state.draws.length) return;
+    const many = state.draws.length > 1;
+    box.append(el("div", { class: "drawlog" },
+      el("h3", { text: monthOf(state.ym) + " 추첨기록" }),
+      state.draws.map((r, i) => el("div", { class: "lrow" },
+        el("div", { class: "lt", text: shortTime(r.time) + (many && i === 0 ? " · 최종" : "") + " · 참가자 " + r.people + "명" }),
+        el("div", { class: "lw", text: r.winners.map((w, j) => (j + 1) + ". " + w).join("   ") })))));
+  }
+
+  function clearDrawResult() {
+    drawRun++;
+    $("#drawResult").replaceChildren(); $("#drawCopy").hidden = true; $("#drawBtn").disabled = false;
+    lastWinners = []; drawnFor = "";
+  }
+
+  // 치우침 없는 난수 (브라우저 보안 난수)
+  function randInt(n) {
+    const lim = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+    do { crypto.getRandomValues(a); } while (a[0] >= lim);
+    return a[0] % n;
+  }
+
+  $("#drawExcl").addEventListener("change", () => { if (state.tab === "draw") renderDraw(); });
+
+  $("#drawForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!isAdmin() || $("#drawBtn").disabled) return;
+    const { list } = ticketList();
+    const entries = list.filter((e) => e.count > 0);
+    if (!entries.length) { toast(list.length ? "지난 당첨자를 빼고 나니 남은 응모권이 없어요." : "응모권이 없어요."); return; }
+    const k = Number($("#drawN").value), dup = $("#drawDup").checked;
+    if (!Number.isInteger(k) || k < 1) { toast("당첨자 수를 1 이상의 정수로 넣어주세요."); return; }
+    const total = entries.reduce((s, e) => s + e.count, 0), people = entries.length;
+    if (k > (dup ? total : people)) {
+      toast(dup ? "응모권이 모자라요. 당첨자 수를 줄여주세요." : "참가자가 " + people + "명뿐이에요. 당첨자 수를 줄여주세요.");
+      return;
+    }
+    const { winners } = drawWinners(entries, k, dup, randInt);
+
+    clearDrawResult();
+    const run = drawRun, ym = state.ym;
+    lastWinners = winners; drawnFor = ym;
+    const btn = $("#drawBtn"); btn.disabled = true;
+    const res = $("#drawResult");
+
+    const finish = () => {
+      if (run !== drawRun) return;
+      $("#drawCopy").hidden = false; btn.disabled = false;
+      api("saveDraw", ym,
+        winners.map((w) => ({ id: w.m.id, label: w.m.name + " (" + w.m.team + ")" })),
+        total, people, entries.filter((e) => e.perfect).length)
+        .then((draws) => {
+          if (state.ym === ym) { state.draws = draws || []; renderDrawLog(); }
+          toast("추첨 결과를 ‘추첨기록’에 남겼어요.");
+        })
+        .catch(() => toast("추첨은 됐지만 기록을 남기지 못했어요."));
+    };
+
+    // 전체화면 무대에서 한 명씩 공개. 한 명이 멈출 때마다 아래 결과 칸에도 한 줄씩 남깁니다.
+    sfx.unlock(); // 아이폰은 버튼을 누른 그 순간에만 소리를 켤 수 있어요
+    openStage(ym, entries, winners,
+      (w, i) => {
+        if (run !== drawRun) return;
+        res.append(el("div", { class: "winner" }, el("span", { class: "no", text: (i + 1) + "번째" }),
+          el("span", { class: "nm", text: w.m.name }), el("small", { text: w.m.team }),
+          w.perfect ? el("span", { class: "badge", text: "개근" }) : null));
+      },
+      finish);
+  });
+
+  // ---------- 추첨 무대 (전체화면 슬롯) ----------
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 효과음: 파일 없이 브라우저에서 바로 만든 소리. 끄고 켠 상태는 이 기기에 기억합니다.
+  const sfx = (() => {
+    let ac = null, on = loadPref("drawSound", "on") !== "off";
+    function ready() {
+      if (!on) return null;
+      try {
+        if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac = new C(); }
+        if (ac.state === "suspended") ac.resume();
+      } catch (e) { return null; }
+      return ac;
+    }
+    function tone(f, at, dur, type, vol) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, at);
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g); g.connect(ac.destination);
+      o.start(at); o.stop(at + dur + 0.05);
+    }
+    return {
+      get on() { return on; },
+      toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); return on; },
+      unlock() { ready(); },
+      tick() { if (ready()) tone(1400, ac.currentTime, 0.04, "square", 0.035); },
+      win(big) {
+        if (!ready()) return;
+        const t = ac.currentTime + 0.02;
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.09, 0.55, "triangle", 0.2));
+        if (big) [783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => tone(f, t + 0.5 + i * 0.08, 0.9, "triangle", 0.16));
+      },
+    };
+  })();
+
+  // 꽃가루: 캔버스에 종이 조각을 뿌리고 중력으로 떨어뜨립니다. 화면 주사율과 상관없이 같은 속도.
+  const confetti = (() => {
+    const COLORS = ["#F5C451", "#FFE29A", "#6DB1CD", "#5EC29B", "#F07B67", "#73A9E4", "#FFFFFF"];
+    let cv = null, ctx = null, parts = [], raf = 0, prev = 0;
+    function fit() {
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    function spray(x, y, n, angle, spread, speed) {
+      for (let i = 0; i < n; i++) {
+        const a = angle + (Math.random() - 0.5) * spread, v = speed * (0.45 + Math.random() * 0.75);
+        parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.4,
+          w: 6 + Math.random() * 6, h: 4 + Math.random() * 6, c: COLORS[i % COLORS.length], t: 0, life: 150 + Math.random() * 90, wob: Math.random() * 6.28 });
+      }
+    }
+    function step(now) {
+      const k = Math.min(3, (now - prev) / 16.67 || 1); prev = now;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      parts = parts.filter((p) => p.t < p.life && p.y < innerHeight + 40);
+      for (const p of parts) {
+        p.t += k; p.vy += 0.25 * k;
+        const drag = Math.pow(0.985, k); p.vx *= drag; p.vy *= drag;
+        p.wob += 0.1 * k; p.x += (p.vx + Math.sin(p.wob) * 0.6) * k; p.y += p.vy * k; p.r += p.vr * k;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, (p.life - p.t) / 30));
+        ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.scale(1, Math.cos(p.t * 0.15 + p.wob));
+        ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      raf = parts.length ? requestAnimationFrame(step) : 0;
+    }
+    return {
+      burst(big) {
+        if (!cv) { cv = $("#confetti"); ctx = cv.getContext("2d"); }
+        fit();
+        const r = $("#reel").getBoundingClientRect(), W = innerWidth, H = innerHeight;
+        spray(r.left + r.width / 2, r.top + r.height / 2, big ? 150 : 100, -Math.PI / 2, Math.PI * 1.2, big ? 15 : 12);
+        if (big) { spray(0, H * 0.85, 100, -Math.PI / 3, 0.7, 23); spray(W, H * 0.85, 100, -Math.PI * 2 / 3, 0.7, 23); }
+        if (!raf) { prev = performance.now(); raf = requestAnimationFrame(step); }
+      },
+      stop() { parts = []; if (raf) cancelAnimationFrame(raf); raf = 0; if (ctx) ctx.clearRect(0, 0, innerWidth, innerHeight); },
+    };
+  })();
+
+  const stage = { run: 0, entries: [], winners: [], idx: 0, onLand: null, onDone: null, done: false, spinning: false };
+
+  // 릴에 올릴 이름 띠: 무작위 참가자들 + 끝에서 두 번째 칸에 당첨자.
+  // 당첨자 바로 앞뒤 몇 칸에는 당첨자 이름을 넣지 않아 멈출 때 헷갈리지 않게 합니다.
+  function reelRows(entries, w, len) {
+    const rows = [];
+    let prev = null;
+    for (let i = 0; i < len; i++) {
+      let e = w;
+      if (i !== len - 2) {
+        const avoidW = i >= len - 7 && entries.some((x) => x.m.id !== w.m.id);
+        for (let tries = 0; tries < 20; tries++) {
+          e = entries[Math.floor(Math.random() * entries.length)];
+          if ((entries.length < 2 || e !== prev) && !(avoidW && e.m.id === w.m.id)) break;
+        }
+      }
+      prev = e;
+      rows.push(el("div", { class: "reel-row" }, el("span", { class: "rn", text: e.m.name }), el("span", { class: "rt", text: e.m.team })));
+    }
+    return rows;
+  }
+
+  function openStage(ym, entries, winners, onLand, onDone) {
+    Object.assign(stage, { run: stage.run + 1, entries, winners, idx: 0, onLand, onDone, done: false, spinning: false });
+    $("#stageMonth").textContent = monthOf(ym) + " 응모권 추첨";
+    $("#stageList").replaceChildren();
+    syncSoundBtn();
+    $("#stage").hidden = false;
+    document.documentElement.classList.add("lock");
+    $("#stageClose").focus({ preventScroll: true });
+    spinNext();
+  }
+
+  function finishStage() { if (!stage.done) { stage.done = true; stage.onDone(); } }
+
+  function spinNext() {
+    const s = stage, run = s.run, i = s.idx, k = s.winners.length, w = s.winners[i], last = i === k - 1;
+    const still = reducedMotion();
+    const title = $("#stageTitle");
+    title.textContent = k === 1 ? "당첨자" : last ? "마지막 당첨자" : (i + 1) + "번째 당첨자";
+    title.classList.toggle("last", last && k > 1);
+    const btn = $("#stageNext"), reel = $("#reel"), strip = $("#reelStrip");
+    btn.classList.add("wait");
+    $("#stageWho").replaceChildren();
+    reel.classList.remove("hit");
+    s.spinning = true;
+
+    // 마지막 당첨자는 더 길게, 더 오래 돕니다.
+    const len = still ? 3 : last ? 96 : 64, end = len - 2;
+    const rows = reelRows(s.entries, w, len);
+    strip.replaceChildren(...rows);
+    const rowH = () => rows[0].getBoundingClientRect().height;
+    const setPos = (c) => { strip.style.transform = "translate3d(0," + (-(c - 1) * rowH()) + "px,0)"; };
+
+    const land = () => {
+      if (run !== s.run) return;
+      setPos(end);
+      s.spinning = false;
+      rows[end].classList.add("win");
+      reel.classList.add("hit");
+      $("#stageWho").replaceChildren(...[w.m.team, w.perfect ? el("span", { class: "badge", text: "개근" }) : null].filter(Boolean));
+      $("#stageList").append(el("li", null, el("span", { class: "n", text: i + 1 }), w.m.name + " ", el("small", { text: w.m.team })));
+      sfx.win(last && k > 1);
+      if (!still) confetti.burst(last && k > 1);
+      s.idx++;
+      s.onLand(w, i);
+      if (s.idx >= k) finishStage();
+      btn.textContent = s.idx >= k ? "결과 보기" : "다음 당첨자 뽑기";
+      // 연달아 누르다 다음 추첨을 건너뛰지 않도록 잠깐 뒤에 버튼을 보여줍니다.
+      setTimeout(() => { if (run === s.run) { btn.classList.remove("wait"); btn.focus({ preventScroll: true }); } }, still ? 0 : 800);
+    };
+    if (still) { land(); return; }
+
+    // 처음엔 빠르게, 점점 느려지다가(2차 감속) 당첨자를 살짝 지나친 뒤 되돌아와 멈춥니다.
+    const D = last ? 7000 : 4600, OVER = 0.35, BACK = 450, from = 1, dist = end - from + OVER;
+    let t0 = null, shown = from, lastTick = 0;
+    setPos(from);
+    const frame = (now) => {
+      if (run !== s.run) return;
+      if (t0 === null) t0 = now;
+      const t = now - t0;
+      if (t >= D + BACK) { land(); return; }
+      let c;
+      if (t < D) { const p = t / D; c = from + dist * (1 - (1 - p) * (1 - p)); }
+      else { const p = (t - D) / BACK; c = end + OVER * (1 - p * p * (3 - 2 * p)); }
+      setPos(c);
+      const r = Math.round(c);
+      if (r !== shown) { shown = r; if (now - lastTick > 28) { lastTick = now; sfx.tick(); } }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  // 닫기: 도는 중이면 남은 당첨자를 바로 결과 칸에 모두 보여주고 기록합니다 (다시 뽑기 아님).
+  function closeStage() {
+    if ($("#stage").hidden) return;
+    const s = stage;
+    s.run++; s.spinning = false;
+    for (; s.idx < s.winners.length; s.idx++) s.onLand(s.winners[s.idx], s.idx);
+    finishStage();
+    confetti.stop();
+    $("#stage").hidden = true;
+    document.documentElement.classList.remove("lock");
+    $("#drawResult").scrollIntoView({ block: "nearest" });
+  }
+
+  function syncSoundBtn() {
+    const b = $("#stageSound");
+    b.classList.toggle("off", !sfx.on);
+    b.setAttribute("aria-label", sfx.on ? "효과음 끄기" : "효과음 켜기");
+  }
+
+  $("#stageNext").addEventListener("click", () => {
+    if (stage.spinning || $("#stageNext").classList.contains("wait")) return;
+    if (stage.idx >= stage.winners.length) { closeStage(); return; }
+    sfx.unlock();
+    spinNext();
+  });
+  $("#stageClose").addEventListener("click", closeStage);
+  $("#stageSound").addEventListener("click", () => { sfx.toggle(); syncSoundBtn(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#stage").hidden) closeStage(); });
+
+  $("#drawCopy").addEventListener("click", () => {
+    const text = monthOf(drawnFor || state.ym) + " 응모권 추첨 결과\n" +
+      lastWinners.map((w, i) => (i + 1) + ". " + w.m.name + " (" + w.m.team + ")" + (w.perfect ? " · 개근" : "")).join("\n");
+    const done = () => { $("#drawCopy").textContent = "복사됨"; setTimeout(() => { $("#drawCopy").textContent = "결과 복사"; }, 1500); };
+    try {
+      navigator.clipboard.writeText(text).then(done, () => toast("복사가 막혔어요. 결과를 길게 눌러 복사해 주세요."));
+    } catch (e) { toast("복사가 막혔어요. 결과를 길게 눌러 복사해 주세요."); }
+  });
+
+  // ---------- 명단 편집 ----------
+  function startEdit(p) {
+    state.editingId = p.id;
+    $("#fTeam").value = p.team; $("#fDept").value = p.dept || ""; $("#fName").value = p.name; $("#fRole").value = p.role;
+    $("#memberFormTitle").textContent = p.name + " 님 정보 수정";
+    $("#memberSubmit").textContent = "저장"; $("#cancelEdit").hidden = false;
+    $("#memberForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function resetForm() {
+    state.editingId = null;
+    $("#fName").value = ""; $("#fRole").value = "member";
+    $("#memberFormTitle").textContent = "사람 추가";
+    $("#memberSubmit").textContent = "추가"; $("#cancelEdit").hidden = true;
+  }
+  $("#cancelEdit").addEventListener("click", () => { $("#fTeam").value = ""; $("#fDept").value = ""; resetForm(); });
+  $("#memberForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!isAdmin()) return;
+    const body = { id: state.editingId, team: $("#fTeam").value.trim(), dept: $("#fDept").value.trim(), name: $("#fName").value.trim(), role: $("#fRole").value };
+    if (!body.team || !body.name) { toast("팀과 이름을 적어주세요."); return; }
+    const btn = $("#memberSubmit"); btn.disabled = true;
+    try {
+      await api("saveMember", body);
+      toast(state.editingId ? body.name + " 님 정보를 저장했어요." : body.name + " 님을 " + body.team + "에 추가했어요.");
+      if (state.editingId) resetForm(); else { $("#fName").value = ""; $("#fRole").value = "member"; }
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+  $("#bulkAdd").addEventListener("click", async () => {
+    if (!isAdmin()) return;
+    const rows = $("#bulkText").value.split(/\r?\n/).map((l) => l.split(/\t|,/).map((s) => s.trim())).filter((r) => r.some(Boolean));
+    const bad = [], ok = [];
+    rows.forEach((r, i) => {
+      const [team, dept, name, role] = r;
+      if (!team || !name) bad.push(i + 1); else ok.push({ team, dept: dept || "", name, role: /장|leader/i.test(role || "") ? "leader" : "member" });
+    });
+    if (!ok.length) { toast("추가할 줄이 없어요. ‘팀, 부서, 이름, 역할’ 순서로 적어주세요."); return; }
+    const btn = $("#bulkAdd"); btn.disabled = true;
+    try {
+      const n = await api("bulkAdd", ok);
+      $("#bulkText").value = "";
+      toast(n + "명을 추가했어요." + (bad.length ? " " + bad.join(", ") + "번째 줄은 팀이나 이름이 없어 건너뛰었어요." : ""));
+      await load();
+    } catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  $("#pointsForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
+    const pts = { aMember: num("#ptAm", 3), aLeader: num("#ptAl", -5), b: num("#ptB", 1), startDate: $("#ptStart").value };
+    try {
+      const r = await api("savePoints", pts);
+      state.points = r.points; state.startDate = r.startDate || "";
+      document.activeElement.blur(); toast("배점과 시작일을 저장했어요."); renderAll();
+    }
+    catch (e) { handleErr(e); }
+  });
+  $("#holidayBtn").addEventListener("click", async () => {
+    const btn = $("#holidayBtn"); btn.disabled = true;
+    try { state.holidays = new Set(await api("toggleHoliday", state.ym, pad(state.day))); renderAll(); }
+    catch (e) { handleErr(e); }
+    btn.disabled = false;
+  });
+
+  // ---------- 엑셀 ----------
+  function weekdayCols(ym) { const out = []; for (let d = 1; d <= dim(ym); d++) { const w = wday(ym, d); if (w >= 1 && w <= 5) out.push(d); } return out; }
+  function colHeader(ym, d) { return ymParts(ym).m + "/" + d + "(" + WD[wday(ym, d)] + ")" + (isHoliday(ym, d) ? " 휴일" : ""); }
+
+  function buildTemplate() {
+    const ym = state.ym, days = weekdayCols(ym);
+    const rows = [["팀", "부서", "이름", "역할", ...days.map((d) => colHeader(ym, d))]];
+    for (const p of sortMembers(state.members)) {
+      rows.push([p.team, p.dept, p.name, p.role === "leader" ? "팀장" : "팀원", ...days.map((d) => getChecks(p.id, d))]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [{ wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 6 }, ...days.map(() => ({ wch: 9 }))];
+    const guide = XLSX.utils.aoa_to_sheet([
+      ["작성 방법"],
+      ["1. ‘" + ym + "’ 시트의 한 줄이 한 사람입니다. 팀과 이름은 꼭 적어주세요."],
+      ["2. 역할 칸에는 팀장 또는 팀원을 적습니다."],
+      ["3. 날짜 칸에 그날 한 모임의 글자를 적습니다. 예: P, M, PW, MW (P와 M은 하루에 하나만)"],
+      ["   P 개인 오전모임 · M 온/오프 오전모임 · W 수요일 저녁모임 (W는 수요일 칸에만)"],
+      ["4. 빈칸은 ‘안 함’입니다. 올리면 이 달에서 엑셀에 있는 사람의 체크가 엑셀 내용으로 바뀝니다."],
+      ["5. 첫 줄(제목 줄)과 시트 이름은 바꾸지 마세요. 휴일 칸은 올려도 점수에 들어가지 않습니다."],
+    ]);
+    guide["!cols"] = [{ wch: 80 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, ym);
+    XLSX.utils.book_append_sheet(wb, guide, "작성 방법");
+    return XLSX.write(wb, { bookType: "xlsx", type: "array" });
+  }
+
+  $("#tplBtn").addEventListener("click", () => {
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 페이지를 새로 열어주세요."); return; }
+    try {
+      const blob = new Blob([buildTemplate()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: "출석부_" + state.ym + ".xlsx" });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    } catch (e) { toast("양식을 만들지 못했어요."); }
+  });
+
+  function parseWorkbook(buf) {
+    const wb = XLSX.read(buf, { cellDates: true });
+    const sheetName = wb.SheetNames.find((n) => /^\s*\d{4}-\d{2}\s*$/.test(n)) || wb.SheetNames[0];
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true, defval: "" });
+    const hi = rows.findIndex((r) => r.some((c) => String(c).trim() === "이름"));
+    if (hi < 0) throw new Error("‘이름’ 제목 칸을 찾지 못했어요. 양식 받기로 받은 파일을 써주세요.");
+    const head = rows[hi];
+    const col = (k) => head.findIndex((c) => String(c).trim() === k);
+    const cTeam = col("팀"), cDept = col("부서"), cName = col("이름"), cRole = col("역할");
+    if (cTeam < 0) throw new Error("‘팀’ 제목 칸을 찾지 못했어요.");
+    const fixed = [cTeam, cDept, cName, cRole];
+    const dateCols = [];
+    head.forEach((c, i) => {
+      if (fixed.includes(i)) return;
+      let mo, d, yr = null;
+      if (c instanceof Date) { mo = c.getMonth() + 1; d = c.getDate(); yr = c.getFullYear(); }
+      else { const mt = /(\d{1,2})\s*[\/.\-월]\s*(\d{1,2})/.exec(String(c)); if (!mt) return; mo = +mt[1]; d = +mt[2]; }
+      dateCols.push({ i, mo, d, yr });
+    });
+    if (!dateCols.length) throw new Error("날짜 제목 칸(예: 11/3(월))을 찾지 못했어요.");
+    let year, month;
+    const sm = /^\s*(\d{4})-(\d{2})\s*$/.exec(sheetName);
+    if (sm) { year = +sm[1]; month = +sm[2]; }
+    else {
+      month = dateCols[0].mo;
+      year = dateCols[0].yr || (month > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear());
+    }
+    const ym = year + "-" + pad(month);
+    const n = dim(ym);
+    const warnings = [];
+    let skippedCells = 0, oddCells = 0, bothCells = 0;
+    const people = new Map();
+    for (let r = hi + 1; r < rows.length; r++) {
+      const row = rows[r];
+      const team = String(row[cTeam] ?? "").trim();
+      const name = String(row[cName] ?? "").trim();
+      const rest = dateCols.some((dc) => String(row[dc.i] ?? "").trim());
+      if (!team && !name && !rest) continue;
+      if (!team || !name) { warnings.push((r + 1) + "번째 줄은 팀이나 이름이 없어 건너뛰어요."); continue; }
+      const roleTxt = cRole >= 0 ? String(row[cRole] ?? "").trim() : "";
+      const d = {};
+      for (const dc of dateCols) {
+        const raw = String(row[dc.i] ?? "").toUpperCase();
+        if (!raw.trim()) continue;
+        if (raw.replace(/[PMW\s,·\/.]/g, "")) oddCells++;
+        let letters = ["P", "M", "W"].filter((x) => raw.includes(x));
+        if (!letters.length) continue;
+        if (dc.mo !== month || dc.d < 1 || dc.d > n || !isWorkday(ym, dc.d)) { skippedCells++; continue; }
+        if (wday(ym, dc.d) !== 3 && letters.includes("W")) { letters = letters.filter((x) => x !== "W"); skippedCells++; }
+        if (letters.includes("P") && letters.includes("M")) {
+          const drop = raw.indexOf("P") < raw.indexOf("M") ? "M" : "P";
+          letters = letters.filter((x) => x !== drop); bothCells++;
+        }
+        if (letters.length) d[pad(dc.d)] = letters.join("");
+      }
+      const key = team + "\u0000" + name;
+      if (people.has(key)) warnings.push(team + " " + name + " 님이 두 번 나와서 아래 줄을 썼어요.");
+      people.set(key, {
+        team, name, dept: cDept >= 0 ? String(row[cDept] ?? "").trim() : "",
+        role: /장|leader/i.test(roleTxt) ? "leader" : "member", roleGiven: cRole >= 0 && !!roleTxt, d,
+      });
+    }
+    if (skippedCells) warnings.push("주말·휴일·점수 시작일 전 칸이나 수요일이 아닌 칸의 W, 다른 달 칸 " + skippedCells + "개는 넣지 않아요.");
+    if (bothCells) warnings.push("P와 M이 같이 적힌 칸이 " + bothCells + "개 있어요. 하루에 하나만 되니 앞에 적힌 글자만 넣어요.");
+    if (oddCells) warnings.push("P, M, W 말고 다른 글자가 있는 칸이 " + oddCells + "개 있어요. P·M·W만 읽었어요.");
+    return { ym, people: [...people.values()], warnings };
+  }
+
+  let plan = null;
+  function renderPreview() {
+    const box = $("#importPreview");
+    box.replaceChildren();
+    if (!plan) { box.hidden = true; return; }
+    box.hidden = false;
+    const { y, m } = ymParts(plan.ym);
+    const known = new Set(state.members.map((x) => x.team + "\u0000" + x.name));
+    const fresh = plan.people.filter((p) => !known.has(p.team + "\u0000" + p.name));
+    const cnt = { P: 0, M: 0, W: 0 };
+    for (const p of plan.people) for (const v of Object.values(p.d)) for (const ch of v) cnt[ch]++;
+    const teams = new Set(plan.people.map((p) => p.team));
+    box.append(
+      el("h3", { text: y + "년 " + m + "월 출석 가져오기 미리보기" }),
+      el("ul", {},
+        el("li", { text: teams.size + "팀 " + plan.people.length + "명" + (fresh.length ? " (새로 추가 " + fresh.length + "명)" : "") }),
+        el("li", { text: "체크 " + (cnt.P + cnt.M + cnt.W) + "개 · P " + cnt.P + " · M " + cnt.M + " · W " + cnt.W }),
+        el("li", { text: "엑셀에 있는 사람의 " + m + "월 체크는 엑셀 내용으로 바뀌어요. 엑셀에 없는 사람은 그대로 둬요." })),
+      fresh.length ? el("p", { class: "names", text: "새로 추가: " + fresh.map((p) => p.team + " " + p.name).join(", ") }) : null,
+      plan.warnings.length ? el("ul", { class: "warnlist" }, plan.warnings.slice(0, 8).map((w) => el("li", { text: w })),
+        plan.warnings.length > 8 ? el("li", { text: "외 " + (plan.warnings.length - 8) + "건" }) : null) : null,
+      el("div", { class: "actions" },
+        el("button", { type: "button", class: "btn secondary", text: "취소", onclick: () => { plan = null; renderPreview(); } }),
+        el("button", { type: "button", class: "btn", id: "importGo", text: m + "월로 가져오기", disabled: !plan.people.length, onclick: runImport })));
+  }
+
+  $("#xlsxFile").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    if (!window.XLSX) { toast("엑셀 도구를 불러오지 못했어요. 페이지를 새로 열어주세요."); return; }
+    try {
+      plan = parseWorkbook(await file.arrayBuffer());
+      if (!plan.people.length) toast("가져올 사람이 없어요. 팀과 이름 칸을 확인해 주세요.");
+    } catch (e) { plan = null; toast(errMsg(e) || "엑셀 파일을 읽지 못했어요."); }
+    renderPreview();
+  });
+
+  async function runImport() {
+    if (!plan || !isAdmin()) return;
+    const go = $("#importGo"); if (go) { go.disabled = true; go.textContent = "가져오는 중…"; }
+    const p0 = plan;
+    try {
+      const people = p0.people.map((p) => ({ team: p.team, dept: p.dept, name: p.name, role: p.role, roleGiven: p.roleGiven, d: p.d }));
+      const r = await api("importMonth", p0.ym, people);
+      plan = null; renderPreview();
+      toast(r.count + "명의 출석을 가져왔어요." + (r.added ? " 새로 " + r.added + "명을 명단에 넣었어요." : ""));
+      state.ym = p0.ym; state.day = defaultDay(p0.ym);
+      state.tab = "score"; savePref("tab", "score");
+      await load(); window.scrollTo(0, 0);
+    } catch (e) {
+      handleErr(e);
+      if (go) { go.disabled = false; go.textContent = "다시 시도"; }
+    }
+  }
+
+  // ---------- 탐색 ----------
+  for (const b of document.querySelectorAll(".tabbar button")) {
+    b.addEventListener("click", () => { state.tab = b.dataset.tab; savePref("tab", state.tab); renderAll(); window.scrollTo(0, 0); });
+  }
+  function goMonth(k) {
+    state.ym = shiftYm(state.ym, k);
+    state.day = defaultDay(state.ym);
+    state.att = {}; state.loaded = false;
+    renderAll();
+    load();
+  }
+  $("#prevM").addEventListener("click", () => goMonth(-1));
+  $("#nextM").addEventListener("click", () => goMonth(1));
+
+  // 홈 화면 앱은 며칠씩 켜진 채로 있을 수 있어요. 날짜가 바뀐 뒤 다시 보면 오늘 기준으로 새로 엽니다.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    const d = new Date();
+    if (d.getDate() !== todayD || d.getMonth() !== now.getMonth()) location.reload();
+  });
+  // 저장 공간이 모자라도 브라우저가 이 앱 데이터를 함부로 지우지 않게 요청합니다.
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+  // 한 번 열면 인터넷 없이도 열리게 합니다(sw.js).
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
+  state.day = defaultDay(state.ym);
+  renderAll();
+  load();
+})();
+</script>
+</body>
+</html>
