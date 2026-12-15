@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
-const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb } = require("./local/store.js");
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, dateKey, monthKey } = require("./local/store.js");
 
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
@@ -168,7 +168,7 @@ await test("엑셀 양식 가져오기: 새 사람 추가, 있는 사람 체크 
 
 await test("백업 → 복원하면 같은 내용", async () => {
   const { s } = fresh();
-  const a = await s.saveMember({ team: "1팀", dept: "가", name: "홍길동", role: "leader" });
+  const a = await s.saveMember({ team: "1팀", dept: "가", name: "홍길동", role: "leader", pos: "LGL", joined: "2026-03-02" });
   await s.setCheck("2026-12", a, "02", "MW");
   await s.savePoints({ aMember: 2, aLeader: -4, b: 1.5, startDate: "2026-11-12" });
   await s.saveDrawCfg({ perfectMul: 2, excludeMonths: 2 });
@@ -222,6 +222,51 @@ await test("구글 시트에서 받은 엑셀도 읽음 (날짜 칸, 빈 ID, PIN
   assert.equal(summary.checks, 3);
   assert.ok(!JSON.stringify(db).includes("123456"));
   assert.ok(!JSON.stringify(db).includes("111111"));
+});
+
+await test("직책·가입일: 저장·수정, 잘못된 값 거절, 비워도 됨", async () => {
+  const { s } = fresh();
+  const id = await s.saveMember({ team: "1팀", name: "홍길동", pos: "sgl", joined: "2026.3.2" });
+  await s.bulkAdd([{ team: "1팀", name: "김철수" }, { team: "1팀", name: "이영희", pos: "LGL", joined: "" }]);
+  const get = async (n) => (await s.getState("2026-12")).members.find((m) => m.name === n);
+  assert.deepEqual([(await get("홍길동")).pos, (await get("홍길동")).joined], ["SGL", "2026-03-02"]);
+  assert.deepEqual([(await get("김철수")).pos, (await get("김철수")).joined], ["", ""]);
+  assert.equal((await get("이영희")).pos, "LGL");
+  await rejects(s.saveMember({ id, team: "1팀", name: "홍길동", pos: "XYZ" }), /직책/);
+  await rejects(s.saveMember({ id, team: "1팀", name: "홍길동", joined: "2026-02-30" }), /가입일/);
+  // 월별 엑셀 올리기는 직책·가입일을 건드리지 않음
+  await s.importMonth("2026-11", [{ team: "1팀", name: "홍길동", role: "leader", roleGiven: true, d: {} }]);
+  assert.deepEqual([(await get("홍길동")).role, (await get("홍길동")).pos, (await get("홍길동")).joined], ["leader", "SGL", "2026-03-02"]);
+  await s.saveMember({ id, team: "1팀", name: "홍길동", pos: "", joined: "" });
+  assert.deepEqual([(await get("홍길동")).pos, (await get("홍길동")).joined], ["", ""]);
+});
+
+await test("직책·가입일 칸이 생기기 전에 저장한 명단도 그대로 열림", async () => {
+  const s = createStore(memoryAdapter({ v: 1, members: [{ id: "m1", team: "1팀", dept: "가", name: "홍길동", role: "member", order: 1 }] }));
+  const m = (await s.getState("2026-12")).members[0];
+  assert.deepEqual(m, { id: "m1", team: "1팀", dept: "가", name: "홍길동", role: "member", pos: "", joined: "", order: 1 });
+  const roster = sheetsObj(await s.exportSheets())["명단"];
+  assert.deepEqual(roster[1], ["m1", "1팀", "가", "홍길동", "팀원", 1, "", ""]);
+});
+
+await test("백업 엑셀의 직책·가입일: 실제 엑셀 날짜 칸도 같은 날로, 못 읽은 칸은 알려줌", async () => {
+  const XLSX = require("./local/vendor/xlsx.full.min.js");
+  const ws = XLSX.utils.aoa_to_sheet([["ID", "팀", "부서", "이름", "역할", "순서", "직책", "가입일"],
+    ["m1", "1팀", "", "홍길동", "팀원", 1, "SGL", null], ["m2", "1팀", "", "김철수", "팀원", 2, "부장", "작년 봄"]]);
+  ws.H2 = { t: "n", v: 46357, z: "yyyy-mm-dd" };   // 엑셀에서 2026-12-01
+  const buf = XLSX.write({ SheetNames: ["명단"], Sheets: { "명단": ws } }, { type: "buffer", bookType: "xlsx" });
+  const rows = XLSX.utils.sheet_to_json(XLSX.read(buf, { cellDates: true }).Sheets["명단"], { header: 1, raw: true, defval: "" });
+  const { db, summary } = sheetsToDb({ "명단": rows });
+  assert.deepEqual([db.members[0].pos, db.members[0].joined], ["SGL", "2026-12-01"]);
+  assert.deepEqual([db.members[1].pos, db.members[1].joined], ["", ""]);
+  assert.deepEqual([summary.positions, summary.joined, summary.unread.length], [1, 1, 2]);
+});
+
+await test("날짜 칸이 52초 이르게 읽혀도(한국 시간대) 원래 날", async () => {
+  const early = new Date(2026, 10, 30, 23, 59, 8);
+  assert.equal(dateKey(early), "2026-12-01");
+  assert.equal(monthKey(early), "2026-12");
+  assert.equal(dateKey(new Date(2026, 11, 1)), "2026-12-01");
 });
 
 await test("명단 시트가 없는 파일은 거절", async () => {

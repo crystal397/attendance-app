@@ -5,7 +5,8 @@
  * 데이터는 이 기기의 IndexedDB에만 저장되고 밖으로 나가지 않습니다.
  *
  * 저장하는 모양 (db)
- *   members     [{id, team, dept, name, role: 'leader'|'member', order}]
+ *   members     [{id, team, dept, name, role: 'leader'|'member', pos: ''|'SGL'|'LGL', joined: 'yyyy-MM-dd'|'', order}]
+ *               pos = 부서 직책, joined = 가입일 (예전에 저장한 사람은 두 칸이 없을 수 있음 = 빈 값)
  *   att         { 'yyyy-MM': { 사람ID: { 'dd': 'P' | 'M' | 'PW' | 'MW' | 'W' } } }
  *   settings    {aMember, aLeader, b, startDate, perfectMul, excludeMonths}
  *   holidays    ['yyyy-MM-dd']
@@ -24,6 +25,7 @@
   const DEFAULT_POINTS = { aMember: 3, aLeader: -5, b: 1 };
   const DEFAULT_DRAW = { perfectMul: 1, excludeMonths: 1 };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
+  const POSITIONS = ["SGL", "LGL"];
   const DRAW_HEADER = ["추첨 시각", "월", "당첨자", "전체 응모권", "참가자 수", "당첨자ID", "개근자 수"];
   const FRUIT_HEADER = ["ID", "회원ID", "이름", "회원", "시작일"];
   const SETTING_ROWS = [
@@ -56,21 +58,26 @@
   const isDate = (v) => Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v);
   const str = (v) => (v == null ? "" : isDate(v) ? stamp(v) : String(v)).trim();
 
+  /**
+   * 엑셀 날짜 칸(Date)이 가리키는 날. 엑셀 도구(SheetJS)가 한국 시간대에서 날짜를 52초 이르게(전날 23:59:08) 읽어서
+   * 그대로 쓰면 하루 전이 됩니다. 1분을 더해 원래 날로 맞춥니다.
+   */
+  const cellDay = (v) => new Date(v.getTime() + 60000);
   /** 2026-11-12, 2026.11.12, 2026. 11. 12, 날짜 칸(Date) → 'yyyy-MM-dd'. 아니면 ''. */
   function dateKey(v) {
-    if (isDate(v)) return ymd(v);
+    if (isDate(v)) return ymd(cellDay(v));
     const m = /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?$/.exec(String(v == null ? "" : v).trim());
     return m ? m[1] + "-" + pad(Number(m[2])) + "-" + pad(Number(m[3])) : "";
   }
   /** '2026-11', '2026.11', 날짜 칸 → 'yyyy-MM'. 아니면 ''. */
   function monthKey(v) {
-    if (isDate(v)) return v.getFullYear() + "-" + pad(v.getMonth() + 1);
+    if (isDate(v)) return ymd(cellDay(v)).slice(0, 7);
     const m = /^(\d{4})\s*[-./]\s*(\d{1,2})\.?$/.exec(String(v == null ? "" : v).trim());
     return m ? m[1] + "-" + pad(Number(m[2])) : "";
   }
   /** 출석 칸 머리 '12/2(수)' → 2 */
   function dayOfHeader(h) {
-    if (isDate(h)) return h.getDate();
+    if (isDate(h)) return cellDay(h).getDate();
     const m = /(\d{1,2})\s*\/\s*(\d{1,2})/.exec(String(h || ""));
     return m ? Number(m[2]) : null;
   }
@@ -81,11 +88,27 @@
     const a = p >= 0 && m >= 0 ? (p < m ? "P" : "M") : p >= 0 ? "P" : m >= 0 ? "M" : "";
     return a + (isWed && raw.indexOf("W") >= 0 ? "W" : "");
   }
+  /** 직책 글자 → 'SGL' | 'LGL' | ''(없음). 모르는 글자면 null. */
+  function posKey(v) {
+    const s = str(v).toUpperCase();
+    return !s || s === "없음" ? "" : POSITIONS.includes(s) ? s : null;
+  }
+  /** 가입일 → 'yyyy-MM-dd' | ''(빈칸). 날짜로 읽을 수 없거나 없는 날(2026-02-30)이면 null. */
+  function joinKey(v) {
+    if (!str(v)) return "";
+    const k = dateKey(v);
+    if (!k) return null;
+    const [y, m, d] = k.split("-").map(Number);
+    return ymd(new Date(y, m - 1, d)) === k ? k : null;
+  }
   function cleanMember(m) {
     const team = String((m && m.team) || "").trim().slice(0, 40);
     const name = String((m && m.name) || "").trim().slice(0, 40);
     if (!team || !name) throw new Error("팀과 이름을 적어주세요.");
-    return { team, dept: String((m && m.dept) || "").trim().slice(0, 40), name, role: m && m.role === "leader" ? "leader" : "member" };
+    const pos = posKey(m.pos), joined = joinKey(m.joined);
+    if (pos === null) throw new Error("직책은 SGL, LGL 중 하나로 적거나 비워 주세요.");
+    if (joined === null) throw new Error("가입일은 2026-03-02처럼 적어주세요.");
+    return { team, dept: String(m.dept || "").trim().slice(0, 40), name, role: m.role === "leader" ? "leader" : "member", pos, joined };
   }
   /** 0 이상의 정수 또는 빈 값(''). */
   function cleanCount(v) {
@@ -204,8 +227,8 @@
   function dbToSheets(db) {
     const sheets = [];
     const members = sortMembers(db.members);
-    sheets.push(["명단", [["ID", "팀", "부서", "이름", "역할", "순서"]]
-      .concat(members.map((m) => [m.id, m.team, m.dept, m.name, roleText(m.role), m.order]))]);
+    sheets.push(["명단", [["ID", "팀", "부서", "이름", "역할", "순서", "직책", "가입일"]]
+      .concat(members.map((m) => [m.id, m.team, m.dept, m.name, roleText(m.role), m.order, m.pos || "", m.joined || ""]))]);
     const s = db.settings;
     sheets.push(["설정", [["항목", "값", "설명"]].concat(SETTING_ROWS.map(([k, key, note]) => [k, String(s[key] == null ? "" : s[key]), note]))]);
     sheets.push(["추첨기록", [DRAW_HEADER].concat(db.draws.map((r) =>
@@ -246,13 +269,21 @@
     const db = emptyDb();
 
     const seen = new Set();
+    // 직책·가입일은 나중에 생긴 칸이라 머리줄에서 찾습니다(예전 백업에는 없음). 읽지 못한 칸은 비우고 미리보기에서 알려줍니다.
+    const cPos = headOf("명단").indexOf("직책"), cJoin = headOf("명단").indexOf("가입일");
+    const unread = [];
     rowsOf("명단").forEach((v, i) => {
       const team = str(v[1]), name = str(v[3]);
       if (!team || !name) return;
       let id = str(v[0]);
       if (!id || seen.has(id)) id = newId("m");
       seen.add(id);
-      db.members.push({ id, team, dept: str(v[2]), name, role: /장|leader/i.test(str(v[4])) ? "leader" : "member", order: Number(v[5]) || i + 1 });
+      const rawPos = cPos < 0 ? "" : v[cPos], rawJoin = cJoin < 0 ? "" : v[cJoin];
+      const pos = posKey(rawPos), joined = joinKey(rawJoin);
+      if (pos === null) unread.push(name + " 직책 ‘" + str(rawPos) + "’");
+      if (joined === null) unread.push(name + " 가입일 ‘" + str(rawJoin) + "’");
+      db.members.push({ id, team, dept: str(v[2]), name, role: /장|leader/i.test(str(v[4])) ? "leader" : "member",
+        pos: pos || "", joined: joined || "", order: Number(v[5]) || i + 1 });
     });
 
     const st = {};
@@ -333,6 +364,7 @@
       members: db.members.length, teams: new Set(db.members.map((m) => m.team)).size,
       months: Object.keys(db.att).sort(), checks, draws: db.draws.length,
       fruits: db.fruits.length, exceptions: db.exceptions.length, holidays: db.holidays.length,
+      positions: db.members.filter((m) => m.pos).length, joined: db.members.filter((m) => m.joined).length, unread,
     };
     return { db, summary };
   }
@@ -383,7 +415,8 @@
       getState(ym) {
         checkYm(ym);
         return read(() => ({
-          members: db.members.map((m) => ({ id: m.id, team: m.team, dept: m.dept, name: m.name, role: m.role, order: m.order })),
+          members: db.members.map((m) => ({ id: m.id, team: m.team, dept: m.dept, name: m.name, role: m.role,
+            pos: m.pos || "", joined: m.joined || "", order: m.order })),
           att: db.att[ym] || {},
           points: points(db.settings),
           startDate: db.settings.startDate || "",
@@ -729,7 +762,7 @@
     return { load: () => clone(saved), save: (db) => { saved = clone(db); }, peek: () => clone(saved) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey };
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;

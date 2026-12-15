@@ -98,6 +98,8 @@ h2 { font-size: 20px; font-weight: 700; }
 .who { min-width: 0; }
 .who .nm { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .who .dp { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+/* 직책이 있는 사람: 부서 옆 작은 점 */
+.posdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; margin-left: 5px; }
 .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .toggles { display: flex; gap: 6px; flex: none; }
 .tg { --c: var(--accent); width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); font-family: var(--mono); font-weight: 600; font-size: 16px; color: var(--muted); transition: background .12s, border-color .12s, color .12s; }
@@ -513,6 +515,8 @@ html.lock, html.lock body { overflow: hidden; }
           <label for="fDept">부서<input id="fDept" list="deptOptions" autocomplete="off"></label>
           <label for="fName">이름<input id="fName" autocomplete="off" required></label>
           <label for="fRole">역할<select id="fRole"><option value="member">팀원</option><option value="leader">팀장</option></select></label>
+          <label for="fPos">직책<select id="fPos"><option value="">없음</option><option value="SGL">SGL</option><option value="LGL">LGL</option></select></label>
+          <label for="fJoined">가입일<input id="fJoined" type="date"></label>
         </div>
         <datalist id="teamOptions"></datalist>
         <datalist id="deptOptions"></datalist>
@@ -524,8 +528,8 @@ html.lock, html.lock body { overflow: hidden; }
 
       <details id="bulkBox" class="panel" hidden>
         <summary><b>여러 명 한 번에 추가</b></summary>
-        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할</b> 순서로 적고, 역할은 팀장 또는 팀원으로 씁니다.</p>
-        <label for="bulkText">명단<textarea id="bulkText" placeholder="1팀, 영업부, 홍길동, 팀장&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
+        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할, 직책, 가입일</b> 순서로 적습니다. 역할은 팀장 또는 팀원, 직책은 SGL 또는 LGL로 쓰고, 직책과 가입일은 비워도 됩니다.</p>
+        <label for="bulkText">명단<textarea id="bulkText" placeholder="1팀, 영업부, 홍길동, 팀장, SGL, 2026-03-02&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
         <div class="actions"><button class="btn" type="button" id="bulkAdd">한 번에 추가</button></div>
       </details>
 
@@ -855,9 +859,11 @@ html.lock, html.lock body { overflow: hidden; }
     box.append(
       el("h3", { text: restorePlan.name }),
       el("ul", {},
-        el("li", { text: "명단 " + s.teams + "팀 " + s.members + "명" }),
+        el("li", { text: "명단 " + s.teams + "팀 " + s.members + "명 · 직책 " + s.positions + "명 · 가입일 " + s.joined + "명" }),
         el("li", { text: "출석 " + (mo.length ? mo.length + "개월(" + mo[0] + (mo.length > 1 ? " ~ " + mo[mo.length - 1] : "") + ") · 체크 " + s.checks + "개" : "없음") }),
         el("li", { text: "추첨기록 " + s.draws + "번 · 🍇 " + s.fruits + "줄 · 예외 회원 " + s.exceptions + "명 · 휴일 " + s.holidays + "일" })),
+      ...(s.unread.length ? [el("p", { class: "warnlist", text: "읽지 못해 비워 두는 칸 " + s.unread.length + "개: " + s.unread.slice(0, 5).join(", ") + (s.unread.length > 5 ? " 외" : "") +
+        ". 직책은 SGL 또는 LGL, 가입일은 2026-03-02처럼 적어주세요." })] : []),
       el("p", { class: "sub", text: "지금 이 폰에 있는 데이터는 모두 지워져요. 필요하면 먼저 위에서 백업 파일을 만들어 두세요." }),
       el("div", { class: "actions" },
         el("button", { type: "button", class: "btn secondary", text: "취소", onclick: () => { restorePlan = null; renderRestore(); } }),
@@ -1498,6 +1504,9 @@ html.lock, html.lock body { overflow: hidden; }
     });
   }
 
+  // 직책이 있으면 부서 옆에 찍는 작은 점 (SGL·LGL은 구분하지 않음)
+  function posDot(p) { return p.pos ? el("span", { class: "posdot", role: "img", "aria-label": "직책 있음", title: "직책 있음" }) : null; }
+
   function renderRoster() {
     const admin = isAdmin();
     const { m: mon } = ymParts(state.ym);
@@ -1545,7 +1554,7 @@ html.lock, html.lock body { overflow: hidden; }
         card.append(el("div", { class: "rrow" },
           el("div", { class: "who" },
             el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
-            p.dept ? el("div", { class: "dp", text: p.dept }) : null),
+            p.dept || p.pos ? el("div", { class: "dp" }, p.dept, posDot(p)) : null),
           admin ? el("div", { class: "rbtns" }, el("button", { type: "button", class: "small", text: "수정", onclick: () => startEdit(p) }), del) : null));
       }
       box.append(card);
@@ -1561,7 +1570,7 @@ html.lock, html.lock body { overflow: hidden; }
     for (let i = 0; i < rows; i++) {
       body.push(el("tr", null, el("th", { class: "no", scope: "row", text: i + 1 }),
         by.flatMap((l) => l[i]
-          ? [el("td", { class: "dp", text: l[i].dept || "" }), el("td", { class: "nm", text: l[i].name })]
+          ? [el("td", { class: "dp" }, l[i].dept, posDot(l[i])), el("td", { class: "nm", text: l[i].name })]
           : [el("td"), el("td")])));
     }
     body.push(el("tr", { class: "sum" }, el("th", { class: "no", scope: "row", text: "인원" }),
@@ -1598,8 +1607,9 @@ html.lock, html.lock body { overflow: hidden; }
     const g0 = document.createElement("canvas").getContext("2d");
     const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
 
+    const DOT = 12; // 직책 점이 차지하는 폭
     // 지점 칸: 길면 띄어쓰기에서 두 줄로, 그래도 넘치면 글자를 줄입니다.
-    const deptW = Math.round(Math.min(150, Math.max(90, ...sorted.map((p) => wOf(p.dept || "", font(400, 13)) + 22))));
+    const deptW = Math.round(Math.min(150, Math.max(90, ...sorted.map((p) => wOf(p.dept || "", font(400, 13)) + 22 + (p.pos ? DOT : 0)))));
     const nameW = Math.round(Math.max(76, ...sorted.map((p) => wOf(p.name, font(700, 15)) + 24)));
     function fitLines(t, max) {
       for (let px = 13; px >= 9; px--) {
@@ -1629,6 +1639,8 @@ html.lock, html.lock body { overflow: hidden; }
       if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); }
       g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
     };
+
+    const posMark = (x, y) => { g.fillStyle = "#1C5871"; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); };
 
     // 제목: 팀별 회원 명단 _ 2026.12.03. 기준 (가운데)
     const t1 = "팀별 회원 명단", t2 = "  _ " + asOfText();
@@ -1660,9 +1672,14 @@ html.lock, html.lock body { overflow: hidden; }
         cell(x + deptW, y, nameW, ROW, C.bg);
         if (!p) return;
         if (p.dept) {
-          const fit = fitLines(p.dept, deptW - 12), lh = fit.px + 3;
-          fit.lines.forEach((ln, k) => text(ln, x + deptW / 2, y + ROW / 2 + (k - (fit.lines.length - 1) / 2) * lh, fit.f, C.muted));
-        }
+          const fit = fitLines(p.dept, deptW - 12 - (p.pos ? DOT : 0)), lh = fit.px + 3;
+          fit.lines.forEach((ln, k) => {
+            const ly = y + ROW / 2 + (k - (fit.lines.length - 1) / 2) * lh;
+            const dot = p.pos && k === fit.lines.length - 1, cx = x + deptW / 2 - (dot ? DOT / 2 : 0);
+            text(ln, cx, ly, fit.f, C.muted);
+            if (dot) posMark(cx + wOf(ln, fit.f) / 2 + DOT - 4, ly);
+          });
+        } else if (p.pos) posMark(x + deptW / 2, y + ROW / 2);
         text(p.name, x + deptW + nameW / 2, y + ROW / 2, font(700, 15), C.ink);
       });
       y += ROW;
@@ -2458,13 +2475,16 @@ html.lock, html.lock body { overflow: hidden; }
   function startEdit(p) {
     state.editingId = p.id;
     $("#fTeam").value = p.team; $("#fDept").value = p.dept || ""; $("#fName").value = p.name; $("#fRole").value = p.role;
+    $("#fPos").value = p.pos || ""; $("#fJoined").value = p.joined || "";
     $("#memberFormTitle").textContent = p.name + " 님 정보 수정";
     $("#memberSubmit").textContent = "저장"; $("#cancelEdit").hidden = false;
     $("#memberForm").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  // 팀과 부서는 이어서 추가하기 쉽게 남겨 둡니다.
+  function clearPerson() { $("#fName").value = ""; $("#fRole").value = "member"; $("#fPos").value = ""; $("#fJoined").value = ""; }
   function resetForm() {
     state.editingId = null;
-    $("#fName").value = ""; $("#fRole").value = "member";
+    clearPerson();
     $("#memberFormTitle").textContent = "사람 추가";
     $("#memberSubmit").textContent = "추가"; $("#cancelEdit").hidden = true;
   }
@@ -2472,13 +2492,14 @@ html.lock, html.lock body { overflow: hidden; }
   $("#memberForm").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (!isAdmin()) return;
-    const body = { id: state.editingId, team: $("#fTeam").value.trim(), dept: $("#fDept").value.trim(), name: $("#fName").value.trim(), role: $("#fRole").value };
+    const body = { id: state.editingId, team: $("#fTeam").value.trim(), dept: $("#fDept").value.trim(), name: $("#fName").value.trim(), role: $("#fRole").value,
+      pos: $("#fPos").value, joined: $("#fJoined").value };
     if (!body.team || !body.name) { toast("팀과 이름을 적어주세요."); return; }
     const btn = $("#memberSubmit"); btn.disabled = true;
     try {
       await api("saveMember", body);
       toast(state.editingId ? body.name + " 님 정보를 저장했어요." : body.name + " 님을 " + body.team + "에 추가했어요.");
-      if (state.editingId) resetForm(); else { $("#fName").value = ""; $("#fRole").value = "member"; }
+      if (state.editingId) resetForm(); else clearPerson();
       await load();
     } catch (e) { handleErr(e); }
     btn.disabled = false;
@@ -2486,11 +2507,16 @@ html.lock, html.lock body { overflow: hidden; }
   $("#bulkAdd").addEventListener("click", async () => {
     if (!isAdmin()) return;
     const rows = $("#bulkText").value.split(/\r?\n/).map((l) => l.split(/\t|,/).map((s) => s.trim())).filter((r) => r.some(Boolean));
-    const bad = [], ok = [];
+    const bad = [], ok = [], odd = [];
     rows.forEach((r, i) => {
-      const [team, dept, name, role] = r;
-      if (!team || !name) bad.push(i + 1); else ok.push({ team, dept: dept || "", name, role: /장|leader/i.test(role || "") ? "leader" : "member" });
+      const [team, dept, name, role, pos, joined] = r;
+      if (!team || !name) { bad.push(i + 1); return; }
+      if (AttStoreLib.posKey(pos) === null) odd.push(i + 1 + "번째 줄 직책 ‘" + pos + "’");
+      if (AttStoreLib.joinKey(joined) === null) odd.push(i + 1 + "번째 줄 가입일 ‘" + joined + "’");
+      ok.push({ team, dept: dept || "", name, role: /장|leader/i.test(role || "") ? "leader" : "member", pos, joined });
     });
+    // 직책·가입일을 잘못 적은 줄이 있으면 아무도 넣지 않고 글을 그대로 둬서 고칠 수 있게 합니다.
+    if (odd.length) { toast(odd.slice(0, 3).join(", ") + (odd.length > 3 ? " 외 " + (odd.length - 3) + "개" : "") + "을(를) 읽지 못했어요. SGL·LGL, 2026-03-02처럼 고쳐 주세요."); return; }
     if (!ok.length) { toast("추가할 줄이 없어요. ‘팀, 부서, 이름, 역할’ 순서로 적어주세요."); return; }
     const btn = $("#bulkAdd"); btn.disabled = true;
     try {
@@ -2574,7 +2600,8 @@ html.lock, html.lock body { overflow: hidden; }
     head.forEach((c, i) => {
       if (fixed.includes(i)) return;
       let mo, d, yr = null;
-      if (c instanceof Date) { mo = c.getMonth() + 1; d = c.getDate(); yr = c.getFullYear(); }
+      // 엑셀 도구가 한국 시간대에서 날짜 칸을 52초 이르게(전날) 읽어서 1분을 더합니다(store.js cellDay와 같음).
+      if (c instanceof Date) { c = new Date(c.getTime() + 60000); mo = c.getMonth() + 1; d = c.getDate(); yr = c.getFullYear(); }
       else { const mt = /(\d{1,2})\s*[\/.\-월]\s*(\d{1,2})/.exec(String(c)); if (!mt) return; mo = +mt[1]; d = +mt[2]; }
       dateCols.push({ i, mo, d, yr });
     });
