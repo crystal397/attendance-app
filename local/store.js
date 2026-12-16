@@ -5,8 +5,8 @@
  * 데이터는 이 기기의 IndexedDB에만 저장되고 밖으로 나가지 않습니다.
  *
  * 저장하는 모양 (db)
- *   members     [{id, team, dept, name, role: 'leader'|'member', pos: ''|'SGL'|'LGL', joined: 'yyyy-MM-dd'|'', order}]
- *               pos = 부서 직책, joined = 가입일 (예전에 저장한 사람은 두 칸이 없을 수 있음 = 빈 값)
+ *   members     [{id, team, dept, name, role: 'leader'|'member', pos: ''|'S'|'s'|'L'|'l', joined: 'yyyy-MM-dd'|'', order}]
+ *               pos = 부서 직책(대문자와 소문자는 서로 다른 직책), joined = 가입일 (예전에 저장한 사람은 두 칸이 없을 수 있음 = 빈 값)
  *   att         { 'yyyy-MM': { 사람ID: { 'dd': 'P' | 'M' | 'PW' | 'MW' | 'W' } } }
  *   settings    {aMember, aLeader, b, startDate, perfectMul, excludeMonths}
  *   holidays    ['yyyy-MM-dd']
@@ -25,7 +25,8 @@
   const DEFAULT_POINTS = { aMember: 3, aLeader: -5, b: 1 };
   const DEFAULT_DRAW = { perfectMul: 1, excludeMonths: 1 };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
-  const POSITIONS = ["SGL", "LGL"];
+  const POSITIONS = ["S", "s", "L", "l"];
+  const OLD_POSITIONS = { SGL: "S", LGL: "L" };   // 2026-12-15 버전에서 쓰던 이름
   const DRAW_HEADER = ["추첨 시각", "월", "당첨자", "전체 응모권", "참가자 수", "당첨자ID", "개근자 수"];
   const FRUIT_HEADER = ["ID", "회원ID", "이름", "회원", "시작일"];
   const SETTING_ROWS = [
@@ -88,10 +89,10 @@
     const a = p >= 0 && m >= 0 ? (p < m ? "P" : "M") : p >= 0 ? "P" : m >= 0 ? "M" : "";
     return a + (isWed && raw.indexOf("W") >= 0 ? "W" : "");
   }
-  /** 직책 글자 → 'SGL' | 'LGL' | ''(없음). 모르는 글자면 null. */
+  /** 직책 글자 → 'S' | 's' | 'L' | 'l' | ''(없음). 예전 이름 SGL·LGL은 S·L로. 모르는 글자면 null. */
   function posKey(v) {
-    const s = str(v).toUpperCase();
-    return !s || s === "없음" ? "" : POSITIONS.includes(s) ? s : null;
+    const s = str(v);
+    return !s || s === "없음" ? "" : POSITIONS.includes(s) ? s : OLD_POSITIONS[s.toUpperCase()] || null;
   }
   /** 가입일 → 'yyyy-MM-dd' | ''(빈칸). 날짜로 읽을 수 없거나 없는 날(2026-02-30)이면 null. */
   function joinKey(v) {
@@ -106,7 +107,7 @@
     const name = String((m && m.name) || "").trim().slice(0, 40);
     if (!team || !name) throw new Error("팀과 이름을 적어주세요.");
     const pos = posKey(m.pos), joined = joinKey(m.joined);
-    if (pos === null) throw new Error("직책은 SGL, LGL 중 하나로 적거나 비워 주세요.");
+    if (pos === null) throw new Error("직책은 S, s, L, l 중 하나로 적거나 비워 주세요.");
     if (joined === null) throw new Error("가입일은 2026-03-02처럼 적어주세요.");
     return { team, dept: String(m.dept || "").trim().slice(0, 40), name, role: m.role === "leader" ? "leader" : "member", pos, joined };
   }
@@ -146,6 +147,7 @@
     out.meta = Object.assign(emptyDb().meta, (d && d.meta) || {});
     for (const k of ["members", "holidays", "draws", "fruits", "exceptions"]) if (!Array.isArray(out[k])) out[k] = [];
     for (const k of ["att", "teamAlias"]) if (!out[k] || typeof out[k] !== "object") out[k] = {};
+    for (const m of out.members) if (m.pos) m.pos = posKey(m.pos) || "";
     return out;
   }
 
@@ -442,7 +444,8 @@
         if (w !== 3 && value.indexOf("W") >= 0) return Promise.reject(new Error("W는 수요일에만 체크해요."));
         if (isFuture(ym, day)) return Promise.reject(new Error("아직 오지 않은 날이에요."));
         return mutate(() => {
-          findMember(id);
+          const m = findMember(id);
+          if (m.joined && ym + "-" + pad(day) < m.joined) throw new Error("가입일(" + m.joined + ") 전이에요.");
           const month = db.att[ym] = db.att[ym] || {};
           const rec = month[id] = month[id] || {};
           if (value) rec[pad(day)] = value; else delete rec[pad(day)];

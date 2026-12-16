@@ -98,8 +98,10 @@ h2 { font-size: 20px; font-weight: 700; }
 .who { min-width: 0; }
 .who .nm { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .who .dp { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-/* 직책이 있는 사람: 부서 옆 작은 점 */
-.posdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; margin-left: 5px; }
+/* 직책 배지: 부서 옆 작은 글자. 대문자(S·L)는 채움, 소문자(s·l)는 다른 색 테두리 */
+.posb { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--accent); background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 1; vertical-align: middle; margin-left: 5px; }
+.posb.low { background: transparent; border-color: var(--w); color: var(--w); }
+.prejoin { flex: none; font-size: 12px; color: var(--muted); }
 .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .toggles { display: flex; gap: 6px; flex: none; }
 .tg { --c: var(--accent); width: 44px; height: 44px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); font-family: var(--mono); font-weight: 600; font-size: 16px; color: var(--muted); transition: background .12s, border-color .12s, color .12s; }
@@ -452,6 +454,7 @@ html.lock, html.lock body { overflow: hidden; }
           <li><b>A미션</b>: 평일마다 P 또는 M 중 하나를 합니다(하루에 하나만). 팀원이 하면 하루 <span id="hAm"></span>점, 팀장이 그날 둘 다 안 하면 하루 <span id="hAl"></span>점, 팀장이 하면 0점.</li>
           <li><b>B미션</b>: 수요일의 W. 팀장·팀원 모두 1회당 <span id="hB"></span>점.</li>
           <li>팀원 가산점과 B미션 점수를 더한 뒤 팀 인원으로 나누고 기준 인원(전체 인원 ÷ 팀 수)을 곱해서 인원 차이를 맞춥니다.</li>
+          <li>가입일이 있는 사람은 가입일부터만 셉니다. 중간에 가입했으면 팀 인원도 가입 후 날수만큼 셉니다(20일 중 10일이면 0.5명).</li>
           <li>팀장 감점은 팀마다 1명 몫이라 보정하지 않고 그대로 더합니다.</li>
           <li>주말과 휴일, 아직 오지 않은 날은 계산에서 뺍니다.</li>
         </ol>
@@ -515,7 +518,7 @@ html.lock, html.lock body { overflow: hidden; }
           <label for="fDept">부서<input id="fDept" list="deptOptions" autocomplete="off"></label>
           <label for="fName">이름<input id="fName" autocomplete="off" required></label>
           <label for="fRole">역할<select id="fRole"><option value="member">팀원</option><option value="leader">팀장</option></select></label>
-          <label for="fPos">직책<select id="fPos"><option value="">없음</option><option value="SGL">SGL</option><option value="LGL">LGL</option></select></label>
+          <label for="fPos">직책<select id="fPos"><option value="">없음</option><option value="S">S</option><option value="s">s</option><option value="L">L</option><option value="l">l</option></select></label>
           <label for="fJoined">가입일<input id="fJoined" type="date"></label>
         </div>
         <datalist id="teamOptions"></datalist>
@@ -528,8 +531,8 @@ html.lock, html.lock body { overflow: hidden; }
 
       <details id="bulkBox" class="panel" hidden>
         <summary><b>여러 명 한 번에 추가</b></summary>
-        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할, 직책, 가입일</b> 순서로 적습니다. 역할은 팀장 또는 팀원, 직책은 SGL 또는 LGL로 쓰고, 직책과 가입일은 비워도 됩니다.</p>
-        <label for="bulkText">명단<textarea id="bulkText" placeholder="1팀, 영업부, 홍길동, 팀장, SGL, 2026-03-02&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
+        <p class="sub">엑셀에서 복사해 붙여넣어도 됩니다. 한 줄에 한 명씩 <b>팀, 부서, 이름, 역할, 직책, 가입일</b> 순서로 적습니다. 역할은 팀장 또는 팀원, 직책은 S, s, L, l 중 하나로 쓰고(대문자와 소문자는 다른 직책), 직책과 가입일은 비워도 됩니다.</p>
+        <label for="bulkText">명단<textarea id="bulkText" autocapitalize="off" placeholder="1팀, 영업부, 홍길동, 팀장, S, 2026-03-02&#10;1팀, 영업부, 김철수, 팀원"></textarea></label>
         <div class="actions"><button class="btn" type="button" id="bulkAdd">한 번에 추가</button></div>
       </details>
 
@@ -684,6 +687,9 @@ html.lock, html.lock body { overflow: hidden; }
   function isFuture(ym, d) { if (ym > todayYm) return true; if (ym < todayYm) return false; return d > todayD; }
   function beforeStart(ym, d) { return !!state.startDate && ym + "-" + pad(d) < state.startDate; }
   function isWorkday(ym, d) { const w = wday(ym, d); return w >= 1 && w <= 5 && !isHoliday(ym, d) && !beforeStart(ym, d); }
+  // 가입일 당일부터 셉니다. 가입일이 비어 있으면 처음부터 있던 사람으로 봅니다.
+  function joinedOn(m, ym, d) { return !m.joined || ym + "-" + pad(d) >= m.joined; }
+  function joinLabel(m) { const [y, mo, d] = m.joined.split("-").map(Number); return (y === ymParts(state.ym).y ? "" : y + "/") + mo + "/" + d; }
   function startLabel() { const [, m, d] = state.startDate.split("-").map(Number); return m + "월 " + d + "일"; }
   function itemsFor(ym, d) { if (!isWorkday(ym, d)) return []; return wday(ym, d) === 3 ? ["P", "M", "W"] : ["P", "M"]; }
   function defaultDay(ym) {
@@ -863,7 +869,7 @@ html.lock, html.lock body { overflow: hidden; }
         el("li", { text: "출석 " + (mo.length ? mo.length + "개월(" + mo[0] + (mo.length > 1 ? " ~ " + mo[mo.length - 1] : "") + ") · 체크 " + s.checks + "개" : "없음") }),
         el("li", { text: "추첨기록 " + s.draws + "번 · 🍇 " + s.fruits + "줄 · 예외 회원 " + s.exceptions + "명 · 휴일 " + s.holidays + "일" })),
       ...(s.unread.length ? [el("p", { class: "warnlist", text: "읽지 못해 비워 두는 칸 " + s.unread.length + "개: " + s.unread.slice(0, 5).join(", ") + (s.unread.length > 5 ? " 외" : "") +
-        ". 직책은 SGL 또는 LGL, 가입일은 2026-03-02처럼 적어주세요." })] : []),
+        ". 직책은 S, s, L, l 중 하나, 가입일은 2026-03-02처럼 적어주세요." })] : []),
       el("p", { class: "sub", text: "지금 이 폰에 있는 데이터는 모두 지워져요. 필요하면 먼저 위에서 백업 파일을 만들어 두세요." }),
       el("div", { class: "actions" },
         el("button", { type: "button", class: "btn secondary", text: "취소", onclick: () => { restorePlan = null; renderRestore(); } }),
@@ -911,7 +917,7 @@ html.lock, html.lock body { overflow: hidden; }
     if (failed && state.pending === 0) load(true);
   }
   function toggle(m, d, letter) {
-    if (!canTickTeam(m.team)) return;
+    if (!canTickTeam(m.team) || !joinedOn(m, state.ym, d)) return;
     const cur = getChecks(m.id, d);
     const on = new Set(cur);
     if (on.has(letter)) on.delete(letter);
@@ -929,6 +935,8 @@ html.lock, html.lock body { overflow: hidden; }
   }
 
   // ---------- 점수 ----------
+  // <score-logic> test-score.mjs가 이 부분만 떼어 시험합니다.
+  // 사람마다 가입일부터만 셉니다. 중간에 가입한 사람은 팀 인원도 가입 후 날수만큼만(20일 중 10일이면 0.5명) 셉니다.
   function computeScores() {
     const ym = state.ym, n = dim(ym), pts = state.points;
     const days = [];
@@ -936,8 +944,10 @@ html.lock, html.lock body { overflow: hidden; }
     const weds = days.filter((d) => wday(ym, d) === 3);
     const teams = new Map();
     for (const m of sortMembers(state.members)) {
+      const mine = days.filter((d) => joinedOn(m, ym, d));
+      if (days.length && !mine.length) continue; // 이 기간 내내 가입 전
       let p = 0, mm = 0, ad = 0, w = 0;
-      for (const d of days) {
+      for (const d of mine) {
         const c = getChecks(m.id, d);
         const hp = c.includes("P"), hm = c.includes("M");
         if (hp) p++;
@@ -947,23 +957,25 @@ html.lock, html.lock body { overflow: hidden; }
       }
       const leader = m.role === "leader";
       const a = leader ? 0 : ad * pts.aMember;
-      const pen = leader ? (days.length - ad) * pts.aLeader : 0;
+      const pen = leader ? (mine.length - ad) * pts.aLeader : 0;
       const b = w * pts.b;
-      if (!teams.has(m.team)) teams.set(m.team, { team: m.team, people: [], bonus: 0, penalty: 0 });
+      if (!teams.has(m.team)) teams.set(m.team, { team: m.team, people: [], size: 0, bonus: 0, penalty: 0 });
       const t = teams.get(m.team);
-      t.people.push({ m, p, mm, ad, w, total: a + b + pen });
+      t.people.push({ m, p, mm, ad, w, days: mine.length, weds: mine.filter((d) => wday(ym, d) === 3).length, total: a + b + pen });
+      t.size += days.length ? mine.length / days.length : 1;
       t.bonus += a + b; t.penalty += pen;
     }
     const list = [...teams.values()];
-    const avg = list.length ? state.members.length / list.length : 0;
+    const avg = list.length ? list.reduce((s, t) => s + t.size, 0) / list.length : 0;
     for (const t of list) {
-      t.size = t.people.length;
       t.adj = t.bonus / t.size * avg;
       t.final = t.adj + t.penalty;
     }
     list.sort((a, b) => b.final - a.final || a.team.localeCompare(b.team, "ko"));
     return { list, avg, days, weds };
   }
+  // </score-logic>
+  const people2 = (x) => String(Math.round(x * 100) / 100); // 인원은 소수 둘째 자리까지
 
   // ---------- 그리기 ----------
   function renderAll() {
@@ -1006,7 +1018,7 @@ html.lock, html.lock body { overflow: hidden; }
     for (let d = 1; d <= dim(ym); d++) {
       const w = wday(ym, d);
       const off = !isWorkday(ym, d);
-      const has = !off && state.members.some((m) => getChecks(m.id, d));
+      const has = !off && state.members.some((m) => joinedOn(m, ym, d) && getChecks(m.id, d));
       const cls = ["day", w === 3 && !off ? "wed" : "", off ? "off" : "", isHoliday(ym, d) ? "hol" : "",
         isFuture(ym, d) ? "future" : "", ym === todayYm && d === todayD ? "today" : "",
         d === state.day ? "sel" : "", has ? "has" : ""].filter(Boolean).join(" ");
@@ -1079,11 +1091,16 @@ html.lock, html.lock body { overflow: hidden; }
       return;
     }
     const future = isFuture(ym, d);
-    const tallyOf = (people) => el("span", { class: "tally" },
-      items.map((it) => el("span", { text: it + " " + people.filter((p) => getChecks(p.id, d).includes(it)).length + "/" + people.length })));
+    // 그날 아직 가입 전인 사람은 인원에서 뺍니다.
+    const inOn = (people) => people.filter((p) => joinedOn(p, ym, d));
+    const tallyOf = (all) => {
+      const people = inOn(all);
+      return el("span", { class: "tally" },
+        items.map((it) => el("span", { text: it + " " + people.filter((p) => getChecks(p.id, d).includes(it)).length + "/" + people.length })));
+    };
     // 전체 합계: 팀 버튼과 상관없이 항상 전체 인원 기준
     list.append(el("div", { class: "team total" }, el("div", { class: "teamhead" },
-      el("h3", {}, "전체", el("small", { text: state.members.length + "명" })), tallyOf(state.members))));
+      el("h3", {}, "전체", el("small", { text: inOn(state.members).length + "명" })), tallyOf(state.members))));
     const shown = sortMembers(state.members).filter((x) => state.team === "all" || x.team === state.team);
     for (const t of teamsOf(shown)) {
       const people = shown.filter((x) => x.team === t);
@@ -1096,7 +1113,7 @@ html.lock, html.lock body { overflow: hidden; }
           el("div", { class: "who" },
             el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
             p.dept ? el("div", { class: "dp", text: p.dept }) : null),
-          el("div", { class: "toggles" }, items.map((it) =>
+          !joinedOn(p, ym, d) ? el("span", { class: "prejoin", text: "가입 전 · " + joinLabel(p) + "부터" }) : el("div", { class: "toggles" }, items.map((it) =>
             el("button", { type: "button", class: "tg " + it, "aria-pressed": String(c.includes(it)),
               "aria-label": p.name + " " + it, disabled: !canTick, text: it,
               onclick: () => toggle(p, d, it) })))));
@@ -1140,18 +1157,23 @@ html.lock, html.lock body { overflow: hidden; }
     const a = state.attExtra[ym];
     return (a && a[id] && a[id][pad(d)]) || "";
   }
-  // 사람 한 명의 기간 통계. 점수 인정일(평일, 휴일·시작일 전·오늘 이후 제외)만 셉니다.
-  function sheetStats(id, days) {
-    const ok = days.filter((x) => isWorkday(x.ym, x.d) && !isFuture(x.ym, x.d));
+  // 사람 한 명의 기간 통계. 점수 인정일(평일, 휴일·시작일 전·가입 전·오늘 이후 제외)만 셉니다.
+  function sheetStats(mem, days) {
+    const ok = days.filter((x) => isWorkday(x.ym, x.d) && !isFuture(x.ym, x.d) && joinedOn(mem, x.ym, x.d));
     let p = 0, m = 0, w = 0, a = 0, wDays = 0;
     for (const x of ok) {
-      const c = checksAt(x.ym, id, x.d), wed = wday(x.ym, x.d) === 3;
+      const c = checksAt(x.ym, mem.id, x.d), wed = wday(x.ym, x.d) === 3;
       if (c.includes("P")) p++;
       if (c.includes("M")) m++;
       if (c.includes("P") || c.includes("M")) a++;
       if (wed) { wDays++; if (c.includes("W")) w++; }
     }
     return { p, m, w, a, aDays: ok.length, wDays };
+  }
+  // 기간 안에 하루라도 가입해 있던 사람 (마지막 날까지 가입 전이면 뺌)
+  function membersIn(days) {
+    const z = days[days.length - 1];
+    return z ? state.members.filter((m) => joinedOn(m, z.ym, z.d)) : state.members;
   }
   function addStats(list) {
     return list.reduce((s, x) => ({ p: s.p + x.p, m: s.m + x.m, w: s.w + x.w, a: s.a + x.a, aDays: s.aDays + x.aDays, wDays: s.wDays + x.wDays }),
@@ -1169,32 +1191,33 @@ html.lock, html.lock body { overflow: hidden; }
     const title = week ? m + "월 " + wk.no + "주 출석" : m + "월 출석";
     const md = (x) => ymParts(x.ym).m + "/" + x.d + "(" + WD[wday(x.ym, x.d)] + ")";
     const range = days.length ? md(days[0]) + " ~ " + md(days[days.length - 1]) : "";
-    const shown = sortMembers(state.members).filter((x) => state.team === "all" || x.team === state.team);
+    const shown = sortMembers(membersIn(days)).filter((x) => state.team === "all" || x.team === state.team);
     const teams = teamsOf(shown).map((t) => {
-      const people = shown.filter((x) => x.team === t).map((p) => ({ p, s: sheetStats(p.id, days) }));
+      const people = shown.filter((x) => x.team === t).map((p) => ({ p, s: sheetStats(p, days) }));
       return { team: t, people, sum: addStats(people.map((x) => x.s)) };
     });
     const total = state.team === "all" ? addStats(teams.map((t) => t.sum)) : null;
     return { baseYm, m, days, title, range, teams, total, size: shown.length, ranking: teamRanking(days) };
   }
   // 팀별 참여율 순위. 팀 칩과 상관없이 모든 팀을 비교합니다.
-  // 같은 기간에는 모두 인정일이 같으므로 (팀 A일 합 ÷ 팀 인정일 합) = 팀원 참여율의 평균입니다.
+  // 팀 참여율 = 팀 A일 합 ÷ 팀 인정일 합. 중간에 가입한 사람은 가입 후 날수만큼만 영향을 줍니다.
   function teamRanking(days) {
     const rate = (s) => (s.aDays ? s.a / s.aDays : -1);
-    const rows = teamsOf(state.members).map((t) => {
-      const people = state.members.filter((x) => x.team === t);
-      return { team: t, size: people.length, s: addStats(people.map((p) => sheetStats(p.id, days))) };
+    const all = membersIn(days);
+    const rows = teamsOf(all).map((t) => {
+      const people = all.filter((x) => x.team === t);
+      return { team: t, size: people.length, s: addStats(people.map((p) => sheetStats(p, days))) };
     }).sort((x, y) => rate(y.s) - rate(x.s));
     // 참여율이 같으면 같은 순위(1, 2, 2, 4)
     rows.forEach((r, i) => { r.rank = i && rate(r.s) === rate(rows[i - 1].s) ? rows[i - 1].rank : i + 1; });
-    return { rows, total: addStats(rows.map((r) => r.s)), size: state.members.length };
+    return { rows, total: addStats(rows.map((r) => r.s)), size: all.length };
   }
-  // 날짜 칸 하나: 글자, 휴일, 시작일 전, 아직 안 온 날
-  function dayCell(x, id) {
+  // 날짜 칸 하나: 글자, 휴일, 시작일 전·가입 전, 아직 안 온 날
+  function dayCell(x, p) {
     if (isHoliday(x.ym, x.d)) return { off: true, text: "휴" };
-    if (beforeStart(x.ym, x.d)) return { off: true, text: "–" };
+    if (beforeStart(x.ym, x.d) || !joinedOn(p, x.ym, x.d)) return { off: true, text: "–" };
     if (isFuture(x.ym, x.d)) return { off: false, text: "" };
-    return { off: false, text: checksAt(x.ym, id, x.d) };
+    return { off: false, text: checksAt(x.ym, p.id, x.d) };
   }
   const statCells = (s) => [s.p, s.m, s.w, s.a + "/" + s.aDays, pct(s.a, s.aDays), pct(s.w, s.wDays)];
   const STAT_HEADS = ["P", "M", "W", "A일", "참여율", "W율"];
@@ -1226,7 +1249,7 @@ html.lock, html.lock body { overflow: hidden; }
     const tot = el("tr", { class: "total" }, ["", "전체", rk.size, rk.total.a + "/" + rk.total.aDays, pct(rk.total.a, rk.total.aDays), pct(rk.total.w, rk.total.wDays)].map(td));
     return el("div", { class: "rsheet csheet tsum" },
       el("div", { class: "rsheet-head" }, el("h3", { text: title }),
-        el("div", { class: "meta" }, el("span", { class: "sub", text: "참여율 = 팀원 참여율 평균 · " + asOfText() }),
+        el("div", { class: "meta" }, el("span", { class: "sub", text: "참여율 = A일 합 ÷ 인정일 합 · " + asOfText() }),
           el("button", { type: "button", class: "btn secondary imgbtn", text: "이미지로 저장",
             onclick: (ev) => openImage(ev, drawRankingImage, fileStamp("팀참여율_" + plan.title.replace(/\s|출석/g, "")), "팀별 참여율 이미지", title + " 이미지") }))),
       el("div", { class: "rtable-wrap" }, el("table", { class: "rtable" },
@@ -1246,6 +1269,7 @@ html.lock, html.lock body { overflow: hidden; }
     $("#sheetSub").textContent = plan.range + (plan.days.length ? " · 인정 " + ok.length + "일" : "");
     if (blank) { list.append(blank); return; }
     if (!plan.days.length) { list.append(emptyBox("평일이 없어요", "다른 주를 골라주세요.")); return; }
+    if (!plan.ranking.rows.length) { list.append(emptyBox("아직 가입한 사람이 없어요", "이 기간에는 모두 가입 전이에요.")); return; }
     const nCols = plan.days.length + STAT_HEADS.length;
     const statTds = (s) => statCells(s).map((v, i) => el("td", { class: "st" + (i >= 4 ? " rate" : ""), text: v }));
     const body = [];
@@ -1257,7 +1281,7 @@ html.lock, html.lock body { overflow: hidden; }
         body.push(el("tr", null,
           el("th", { class: "nmc", scope: "row" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null, p.dept ? el("small", { text: p.dept }) : null),
           plan.days.map((x) => {
-            const c = dayCell(x, p.id);
+            const c = dayCell(x, p);
             return el("td", { class: "dc" + (c.off ? " off" : "") }, c.off ? c.text : [...c.text].map((ch) => el("span", { class: ch, text: ch })));
           }),
           statTds(s)));
@@ -1267,6 +1291,7 @@ html.lock, html.lock body { overflow: hidden; }
     if (plan.total) body.push(el("tr", { class: "total" }, el("th", { class: "nmc", scope: "row" }, "전체 계", el("small", { text: plan.size + "명" })), el("td", { colspan: plan.days.length }), statTds(plan.total)));
     const teamName = state.team === "all" ? "" : state.team;
     list.append(rankingCard(plan));
+    if (!plan.teams.length) { list.append(emptyBox(teamName + "은 아직 가입한 사람이 없어요", "이 기간에는 모두 가입 전이에요.")); return; }
     list.append(el("div", { class: "rsheet csheet" },
       el("div", { class: "rsheet-head" }, el("h3", { text: plan.title + (teamName ? " · " + teamName : "") }),
         el("div", { class: "meta" }, el("span", { class: "sub", text: (teamName ? teamName + " " : "전체 ") + plan.size + "명 · " + asOfText() }),
@@ -1384,7 +1409,7 @@ html.lock, html.lock body { overflow: hidden; }
           text("팀장", cx + nw / 2 + 16, y + ROW / 2, font(600, 10), C.muted);
         } else text(p.name, x0 + deptW + nameW / 2, y + ROW / 2, font(700, 14), C.ink);
         plan.days.forEach((dx, i) => {
-          const x = xd + DAYW * i, c = dayCell(dx, p.id);
+          const x = xd + DAYW * i, c = dayCell(dx, p);
           cell(x, y, DAYW, ROW, c.off ? C.off : C.bg);
           if (c.off) { text(c.text, x + DAYW / 2, y + ROW / 2, font(400, 11), C.offt); return; }
           // 글자마다 폭을 재서 가운데에 나란히 (MW, PW가 겹치지 않게)
@@ -1479,33 +1504,40 @@ html.lock, html.lock body { overflow: hidden; }
       box.append(emptyBox("아직 집계할 날이 없어요", "평일이 지나면 점수가 쌓입니다."));
       return;
     }
-    $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + fmt(avg) + "명";
+    $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + people2(avg) + "명";
     list.forEach((t, i) => {
       const leaders = t.people.filter((x) => x.m.role === "leader").map((x) => x.m.name);
       const table = el("table", {},
         el("thead", {}, el("tr", {}, ["이름", "A일수", "P", "M", "W", "점수"].map((h) => el("th", { text: h })))),
         el("tbody", {}, t.people.map((x) => el("tr", {},
           el("td", { text: x.m.name + (x.m.role === "leader" ? " (팀장)" : "") }),
-          el("td", { text: x.ad + "/" + days.length }),
+          el("td", { text: x.ad + "/" + x.days }),
           el("td", { text: x.p }),
           el("td", { text: x.mm }),
-          el("td", { text: x.w + "/" + weds.length }),
+          el("td", { text: x.w + "/" + x.weds }),
           el("td", { class: x.total < 0 ? "neg" : x.total > 0 ? "pos" : "", text: (x.total > 0 ? "+" : "") + fmt(x.total) })))));
       box.append(el("div", { class: "score" + (i === 0 ? " first" : "") },
         el("div", { class: "srow" },
           el("div", { class: "rank", text: (i + 1) + "위" }),
           el("div", { class: "sname" }, el("h3", { text: t.team }),
-            el("p", { class: "sub", text: t.size + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
+            el("p", { class: "sub", text: t.people.length + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
           el("div", { class: "final", text: fmt(t.final) })),
         el("div", { class: "calc" },
-          el("span", { text: "가산점 " + fmt(t.bonus) + " ÷ " + t.size + "명 × " + fmt(avg) + "명 = " + fmt(t.adj) }),
+          el("span", { text: "가산점 " + fmt(t.bonus) + " ÷ " + people2(t.size) + "명 × " + people2(avg) + "명 = " + fmt(t.adj) }),
           el("span", { class: t.penalty < 0 ? "neg" : "", text: "팀장 감점 " + fmt(t.penalty) })),
         el("details", {}, el("summary", { text: "사람별 보기" }), el("div", { class: "tablewrap" }, table))));
     });
   }
 
-  // 직책이 있으면 부서 옆에 찍는 작은 점 (SGL·LGL은 구분하지 않음)
-  function posDot(p) { return p.pos ? el("span", { class: "posdot", role: "img", "aria-label": "직책 있음", title: "직책 있음" }) : null; }
+  // 부서 옆 작은 직책 배지. 대문자와 소문자는 색으로도 구분합니다.
+  const isLow = (pos) => pos !== pos.toUpperCase();
+  // 소문자 l은 숫자 1처럼 보여서 배지에는 필기체 ℓ로 보여 줍니다(저장하는 값은 l).
+  const posGlyph = (pos) => (pos === "l" ? "ℓ" : pos);
+  function posBadge(p) {
+    if (!p.pos) return null;
+    const label = "직책 " + (isLow(p.pos) ? "소문자 " : "대문자 ") + p.pos;
+    return el("span", { class: "posb" + (isLow(p.pos) ? " low" : ""), role: "img", "aria-label": label, title: label, text: posGlyph(p.pos) });
+  }
 
   function renderRoster() {
     const admin = isAdmin();
@@ -1554,7 +1586,7 @@ html.lock, html.lock body { overflow: hidden; }
         card.append(el("div", { class: "rrow" },
           el("div", { class: "who" },
             el("div", { class: "nm" }, p.name, p.role === "leader" ? el("span", { class: "badge", text: "팀장" }) : null),
-            p.dept || p.pos ? el("div", { class: "dp" }, p.dept, posDot(p)) : null),
+            p.dept || p.pos ? el("div", { class: "dp" }, p.dept, posBadge(p)) : null),
           admin ? el("div", { class: "rbtns" }, el("button", { type: "button", class: "small", text: "수정", onclick: () => startEdit(p) }), del) : null));
       }
       box.append(card);
@@ -1570,7 +1602,7 @@ html.lock, html.lock body { overflow: hidden; }
     for (let i = 0; i < rows; i++) {
       body.push(el("tr", null, el("th", { class: "no", scope: "row", text: i + 1 }),
         by.flatMap((l) => l[i]
-          ? [el("td", { class: "dp" }, l[i].dept, posDot(l[i])), el("td", { class: "nm", text: l[i].name })]
+          ? [el("td", { class: "dp" }, l[i].dept, posBadge(l[i])), el("td", { class: "nm", text: l[i].name })]
           : [el("td"), el("td")])));
     }
     body.push(el("tr", { class: "sum" }, el("th", { class: "no", scope: "row", text: "인원" }),
@@ -1607,7 +1639,7 @@ html.lock, html.lock body { overflow: hidden; }
     const g0 = document.createElement("canvas").getContext("2d");
     const wOf = (t, f) => { g0.font = f; return g0.measureText(t).width; };
 
-    const DOT = 12; // 직책 점이 차지하는 폭
+    const DOT = 21, BOX = 16; // 직책 배지가 차지하는 폭(간격 포함)과 배지 크기
     // 지점 칸: 길면 띄어쓰기에서 두 줄로, 그래도 넘치면 글자를 줄입니다.
     const deptW = Math.round(Math.min(150, Math.max(90, ...sorted.map((p) => wOf(p.dept || "", font(400, 13)) + 22 + (p.pos ? DOT : 0)))));
     const nameW = Math.round(Math.max(76, ...sorted.map((p) => wOf(p.name, font(700, 15)) + 24)));
@@ -1640,7 +1672,15 @@ html.lock, html.lock body { overflow: hidden; }
       g.strokeStyle = C.line; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w, h);
     };
 
-    const posMark = (x, y) => { g.fillStyle = "#1C5871"; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); };
+    const posMark = (pos, x, y) => {
+      const low = isLow(pos), color = low ? "#B0701A" : "#1C5871", r = BOX / 2, k = 5;
+      g.beginPath(); g.moveTo(x - r + k, y - r);
+      g.arcTo(x + r, y - r, x + r, y + r, k); g.arcTo(x + r, y + r, x - r, y + r, k);
+      g.arcTo(x - r, y + r, x - r, y - r, k); g.arcTo(x - r, y - r, x + r, y - r, k); g.closePath();
+      g.fillStyle = low ? C.bg : color; g.fill();
+      g.strokeStyle = color; g.lineWidth = 1.5; g.stroke();
+      text(posGlyph(pos), x, y + 0.5, font(700, 12), low ? color : C.bg);
+    };
 
     // 제목: 팀별 회원 명단 _ 2026.12.03. 기준 (가운데)
     const t1 = "팀별 회원 명단", t2 = "  _ " + asOfText();
@@ -1677,9 +1717,9 @@ html.lock, html.lock body { overflow: hidden; }
             const ly = y + ROW / 2 + (k - (fit.lines.length - 1) / 2) * lh;
             const dot = p.pos && k === fit.lines.length - 1, cx = x + deptW / 2 - (dot ? DOT / 2 : 0);
             text(ln, cx, ly, fit.f, C.muted);
-            if (dot) posMark(cx + wOf(ln, fit.f) / 2 + DOT - 4, ly);
+            if (dot) posMark(p.pos, cx + wOf(ln, fit.f) / 2 + DOT - BOX / 2, ly);
           });
-        } else if (p.pos) posMark(x + deptW / 2, y + ROW / 2);
+        } else if (p.pos) posMark(p.pos, x + deptW / 2, y + ROW / 2);
         text(p.name, x + deptW + nameW / 2, y + ROW / 2, font(700, 15), C.ink);
       });
       y += ROW;
@@ -2082,6 +2122,7 @@ html.lock, html.lock body { overflow: hidden; }
   // <draw-logic> 시트·화면과 상관없는 순수 계산입니다. test-draw.mjs가 이 부분만 떼어 시험합니다.
   // 개근 = 점수 인정일 전부에 P 또는 M을 한 사람 (‘개근’ 표시와 당첨 보장의 기준).
   // 응모권 배수는 그중 인정일 전부를 M으로 채운 사람(M개근)만: 참여일 × 개근배수 (반올림).
+  // 달 중간에 가입한 사람은 인정일을 다 채울 수 없으니 그 달에는 개근이 아닙니다(참여한 날만큼의 응모권은 받음).
   // done = P 또는 M을 한 날 수, mDone = M을 한 날 수
   function ticketsFor(done, mDone, totalDays, mul) {
     const perfect = totalDays > 0 && done === totalDays;
@@ -2128,6 +2169,7 @@ html.lock, html.lock body { overflow: hidden; }
     for (const m of sortMembers(state.members)) {
       let done = 0, mDone = 0;
       for (const d of days) {
+        if (!joinedOn(m, state.ym, d)) continue;
         const v = getChecks(m.id, d);
         if (v.includes("P") || v.includes("M")) done++;
         if (v.includes("M")) mDone++;
@@ -2516,7 +2558,7 @@ html.lock, html.lock body { overflow: hidden; }
       ok.push({ team, dept: dept || "", name, role: /장|leader/i.test(role || "") ? "leader" : "member", pos, joined });
     });
     // 직책·가입일을 잘못 적은 줄이 있으면 아무도 넣지 않고 글을 그대로 둬서 고칠 수 있게 합니다.
-    if (odd.length) { toast(odd.slice(0, 3).join(", ") + (odd.length > 3 ? " 외 " + (odd.length - 3) + "개" : "") + "을(를) 읽지 못했어요. SGL·LGL, 2026-03-02처럼 고쳐 주세요."); return; }
+    if (odd.length) { toast(odd.slice(0, 3).join(", ") + (odd.length > 3 ? " 외 " + (odd.length - 3) + "개" : "") + "을(를) 읽지 못했어요. 직책은 S·s·L·l, 가입일은 2026-03-02처럼 고쳐 주세요."); return; }
     if (!ok.length) { toast("추가할 줄이 없어요. ‘팀, 부서, 이름, 역할’ 순서로 적어주세요."); return; }
     const btn = $("#bulkAdd"); btn.disabled = true;
     try {
