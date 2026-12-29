@@ -15,7 +15,7 @@
  *   fruits      [{id, leaderId, name, leader, bd, counts: { 'yyyy-MM': 횟수 }}]
  *   exceptions  [{id, name}]   명단에 없지만 🍇관리 회원으로 고를 수 있는 사람
  *   records     월별 기록(엑셀로 받는 월 합계)
- *               {items: [항목 이름], min: 순위에 넣을 최소 개월 수,
+ *               {items: [항목 이름], min: 순위에 넣을 최소 개월 수, weights: { 항목 이름: 비중 } (없으면 1),
  *                people: [{id, name, key(동명이인 구분 번호), memberId(명단 사람 | ''), ex: 순위에서 뺌}],
  *                months: { 'yyyy-MM': [[사람ID, 값, 값, …]] }}   줄 순서 = 엑셀 순서, 값 순서 = items 순서
  *   meta        {lastBackup, created}
@@ -199,9 +199,12 @@
 
   // ---------------------------------------------------------------- 월별 기록
 
-  function emptyRecords() { return { items: [], min: 3, people: [], months: {} }; }
-  const RECORD_SHEET = "월별기록", RECORD_PEOPLE_SHEET = "월별기록사람", RECORD_MIN = "기록최소개월";
+  function emptyRecords() { return { items: [], min: 3, weights: {}, people: [], months: {} }; }
+  const RECORD_SHEET = "월별기록", RECORD_PEOPLE_SHEET = "월별기록사람", RECORD_WEIGHT_SHEET = "월별기록비중", RECORD_MIN = "기록최소개월";
   const cleanMin = (v) => { const n = Math.floor(numOr(v, 3)); return n >= 1 ? Math.min(12, n) : 3; };
+  /** 항목 비중: 0~100, 못 읽으면 null */
+  const cleanWeight = (v) => { const n = str(v) === "" ? NaN : Number(v); return n >= 0 && n <= 100 ? n : null; };
+  const weightsOf = (rec) => rec.items.map((t) => { const w = cleanWeight(rec.weights[t]); return w === null ? 1 : w; });
   const recKey = (name, key) => name + "\u0000" + key;
   const validYm = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym));
 
@@ -370,14 +373,15 @@
 
   /**
    * 한 해의 종합 순위. 그 해 마지막 달 명단 기준.
-   * 항목별 월평균(합계 ÷ 있던 개월 수) 등수를 모두 더한 순위합이 낮은 순. 항목 등수는 동점이면 공동.
-   * 순위합이 같으면 마지막 달 엑셀에서 앞에 있는 사람이 위입니다.
+   * 항목마다 순위에 드는 사람 중 최고 월평균(합계 ÷ 있던 개월 수)을 100점으로 놓고 비례해 점수를 매긴 뒤(0은 0점),
+   * 비중대로 평균한 점수가 높은 순. 점수가 같으면 마지막 달 엑셀에서 앞에 있는 사람이 위입니다.
    * 저장된 달이 최소 개월 수보다 적은 연초에는 저장된 달 수를 최소로 씁니다.
    */
   function rankRecords(rec, year) {
     const yms = Object.keys(rec.months).filter((ym) => ym.startsWith(year + "-")).sort();
-    if (!yms.length) return { yms, min: rec.min, list: [] };
-    const min = Math.min(rec.min, yms.length), n = rec.items.length;
+    const weights = weightsOf(rec), sumW = weights.reduce((a, b) => a + b, 0);
+    if (!yms.length) return { yms, min: rec.min, weights, list: [] };
+    const min = Math.min(rec.min, yms.length);
     const byId = new Map(rec.people.map((p) => [p.id, p]));
     const maps = yms.map((ym) => new Map(rec.months[ym].map((r) => [r[0], r])));
     const list = rec.months[yms[yms.length - 1]].map((row, order) => {
@@ -385,15 +389,16 @@
       const rows = maps.map((m) => m.get(row[0]) || null), count = rows.filter(Boolean).length;
       const sums = rec.items.map((_, i) => rows.reduce((a, r) => a + (r ? r[i + 1] : 0), 0));
       const avgs = sums.map((x) => Math.round(x / count * 1e6) / 1e6);
-      return { p, order, count, rows: rows.map((r) => r && r.slice(1)), sums, avgs, ok: !p.ex && count >= min, ranks: null, total: null, rank: null };
+      return { p, order, count, rows: rows.map((r) => r && r.slice(1)), sums, avgs, ok: !p.ex && count >= min, scores: null, total: null, rank: null };
     });
     const ok = list.filter((x) => x.ok);
+    const top = rec.items.map((_, i) => Math.max(0, ...ok.map((x) => x.avgs[i])));
     for (const x of ok) {
-      x.ranks = Array.from({ length: n }, (_, i) => 1 + ok.filter((y) => y.avgs[i] > x.avgs[i]).length);
-      x.total = x.ranks.reduce((a, b) => a + b, 0);
+      x.scores = x.avgs.map((v, i) => (top[i] ? v / top[i] * 100 : 0));
+      x.total = sumW ? Math.round(x.scores.reduce((a, v, i) => a + v * weights[i], 0) / sumW * 1e6) / 1e6 : 0;
     }
-    ok.sort((a, b) => a.total - b.total || a.order - b.order).forEach((x, i) => { x.rank = i + 1; });
-    return { yms, min, list: ok.concat(list.filter((x) => !x.ok)) };
+    ok.sort((a, b) => b.total - a.total || a.order - b.order).forEach((x, i) => { x.rank = i + 1; });
+    return { yms, min, weights, list: ok.concat(list.filter((x) => !x.ok)) };
   }
 
   // ---------------------------------------------------------------- 읽기 도우미
@@ -449,6 +454,7 @@
     if (rec0.people.length) {
       sheets[1][1].push([RECORD_MIN, String(rec0.min), "월별 기록 순위에 넣을 최소 개월 수"]);
       sheets.push([RECORD_PEOPLE_SHEET, [["이름", "번호", "명단ID", "순위제외"]].concat(rec0.people.map((p) => [p.name, p.key, p.memberId, p.ex ? "O" : ""]))]);
+      sheets.push([RECORD_WEIGHT_SHEET, [["항목", "비중"]].concat(rec0.items.map((t, i) => [t, weightsOf(rec0)[i]]))]);
       sheets.push([RECORD_SHEET, [["월", "이름", "번호"].concat(rec0.items)].concat(Object.keys(rec0.months).sort().flatMap((ym) =>
         rec0.months[ym].map((r) => { const p = pById.get(r[0]); return [ym, p.name, p.key].concat(r.slice(1)); })))]);
     }
@@ -578,6 +584,7 @@
       const rec = db.records, people = new Map();
       rec.min = cleanMin(st[RECORD_MIN]);
       rec.items = (rs[0] || []).slice(3).map(str).filter(Boolean);
+      rowsOf(RECORD_WEIGHT_SHEET).forEach((v) => { const w = cleanWeight(v[1]); if (rec.items.includes(str(v[0])) && w !== null) rec.weights[str(v[0])] = w; });
       const person = (name, key) => {
         const k = recKey(name, key);
         if (!people.has(k)) { const p = { id: newId("r"), name, key, memberId: "", ex: false }; people.set(k, p); rec.people.push(p); }
@@ -952,6 +959,17 @@
       setRecordMin(v) {
         if (!/^([1-9]|1[0-2])$/.test(str(v))) return Promise.reject(new Error("최소 개월 수는 1~12로 적어주세요."));
         return mutate(() => { db.records.min = Number(v); return db.records.min; });
+      },
+      /** 항목 비중. 합계에서 차지하는 비율로 쓰므로 합이 100이 아니어도 됩니다. */
+      setRecordWeight(item, v) {
+        const w = cleanWeight(v);
+        if (w === null) return Promise.reject(new Error("비중은 0~100 사이 숫자로 적어주세요."));
+        return mutate(() => {
+          if (!db.records.items.includes(item)) throw new Error("그 항목을 찾지 못했어요. 새로고침해 주세요.");
+          db.records.weights[item] = w;
+          if (!weightsOf(db.records).some((x) => x > 0)) throw new Error("비중이 모두 0이면 순위를 매길 수 없어요.");
+          return true;
+        });
       },
       setRecordExcluded(id, on) {
         return mutate(() => { findRecordPerson(id).ex = !!on; return true; });

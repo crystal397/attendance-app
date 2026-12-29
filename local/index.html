@@ -251,6 +251,10 @@ table.rtable { width: max-content; min-width: 100%; font-size: 13px; }
 .recsheet .rtable .nmc small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
 .recsheet .rtable thead .nmc { background: var(--accent-soft); font-size: 12px; }
 #recViews { align-self: flex-start; }
+#recWeights .prow { flex-wrap: nowrap; }
+#recWeights .prow b { flex: 1; min-width: 0; }
+#recWeights input { width: 5em; flex: none; text-align: center; }
+#recWeights .pct { flex: none; width: 3.2em; text-align: right; font-family: var(--mono); }
 .recsheet td.rv { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .recsheet td.rv small { display: block; font-size: 11px; color: var(--muted); }
 .recsheet td.rv.key { font-weight: 700; }
@@ -613,20 +617,23 @@ html.lock, html.lock body { overflow: hidden; }
         <div id="recPreview" class="preview" hidden></div>
       </details>
       <div id="recLinks"></div>
-      <div class="segbtns" id="recViews" role="group" aria-label="기록 보기 방식" hidden>
-        <button type="button" data-recview="rank" aria-pressed="true">종합 순위</button>
-        <button type="button" data-recview="month" aria-pressed="false">월별 숫자</button>
-      </div>
-      <div class="chips" id="recItems" role="group" aria-label="항목" hidden></div>
-      <div id="recTable"></div>
       <details id="recCfg" class="panel" hidden>
         <summary><b>순위 설정 · 저장된 달</b></summary>
+        <h3>항목 비중</h3>
+        <p class="sub">숫자가 클수록 종합 점수에 많이 들어가요. 0이면 빼요. 합이 100이 아니어도 괜찮고, 오른쪽 %가 실제 비중이에요.</p>
+        <div id="recWeights" class="fpending"></div>
         <div class="row"><label for="recMin">순위에 넣을 최소 개월 수<input id="recMin" type="number" min="1" max="12" step="1" inputmode="numeric"></label></div>
         <label for="recExSel">순위에서 뺄 사람<select id="recExSel"></select></label>
         <div id="recExList" class="fpending"></div>
         <h3>저장된 달</h3>
         <div id="recMonths" class="fpending"></div>
       </details>
+      <div class="segbtns" id="recViews" role="group" aria-label="기록 보기 방식" hidden>
+        <button type="button" data-recview="rank" aria-pressed="true">종합 순위</button>
+        <button type="button" data-recview="month" aria-pressed="false">월별 숫자</button>
+      </div>
+      <div class="chips" id="recItems" role="group" aria-label="항목" hidden></div>
+      <div id="recTable"></div>
     </section>
   </main>
 </div>
@@ -704,7 +711,7 @@ html.lock, html.lock body { overflow: hidden; }
     loaded: false, error: "", lastBackup: "",
     pending: 0, editingId: null, seq: 0,
     fruits: [], fruitExc: [], fruitEditId: null,
-    records: { items: [], min: 3, people: [], months: {} }, recView: loadPref("recView", "rank"), recYear: "", recItem: 0,
+    records: { items: [], min: 3, weights: {}, people: [], months: {} }, recView: loadPref("recView", "rank"), recYear: "", recItem: 0,
   };
   if (!["check", "score", "draw", "roster", "fruit", "record"].includes(state.tab)) state.tab = "check";
   // 이 폰 한 대에서 관리자 한 사람이 쓰는 앱이라 언제나 관리자입니다.
@@ -2818,6 +2825,7 @@ html.lock, html.lock body { overflow: hidden; }
     $("#recSub").textContent = state.recYear + "년 " + r.yms.length + "개월 · " + ymParts(last).m + "월 명단 " + r.list.length + "명 기준";
     renderRecLinks();
     box.replaceChildren(monthly ? recMonthTable(r) : recRankTable(r));
+    renderRecWeights(r.weights);
     renderRecCfg(yms);
   }
   function recNameCell(x) {
@@ -2835,12 +2843,13 @@ html.lock, html.lock body { overflow: hidden; }
   function recRow(x, cells) {
     return el("tr", { class: x.rank === 1 ? "top" : x.ok ? "" : "out" }, el("th", { class: "no", scope: "row", text: x.rank || "-" }), recNameCell(x), cells.flat());
   }
+  function weightPct(w, i) { const sum = w.reduce((a, b) => a + b, 0); return (sum ? Math.round(w[i] / sum * 100) : 0) + "%"; }
   function recRankTable(r) {
-    return recSheet("종합 순위", "칸마다 등수, 아래 작은 숫자는 월평균. 등수를 모두 더한 순위합이 낮은 순이에요. " + r.min + "개월 미만과 순위에서 뺀 사람은 - 로 보여요.",
-      ["순위합", ...state.records.items, "개월"],
+    return recSheet("종합 순위", "항목마다 월평균 1위가 100점이고 나머지는 비례한 점수예요. 아래 작은 숫자는 월평균. 비중은 위 ‘순위 설정’에서 바꿔요. " + r.min + "개월 미만과 순위에서 뺀 사람은 - 로 보여요.",
+      ["종합 점수", ...state.records.items.map((t, i) => t + " " + weightPct(r.weights, i)), "개월"],
       r.list.map((x) => recRow(x, [
-        el("td", { class: "rv key", text: x.ok ? x.total : "-" }),
-        x.avgs.map((a, i) => el("td", { class: "rv" }, x.ok ? x.ranks[i] : "-", el("small", { text: num2(a) }))),
+        el("td", { class: "rv key", text: x.ok ? x.total.toFixed(1) : "-" }),
+        x.avgs.map((a, i) => el("td", { class: "rv" }, x.ok ? x.scores[i].toFixed(1) : "-", el("small", { text: num2(a) }))),
         el("td", { class: "rv", text: x.count })])));
   }
   // 월별 숫자는 고른 항목의 월평균이 높은 순
@@ -2871,6 +2880,23 @@ html.lock, html.lock body { overflow: hidden; }
           el("select", { "aria-label": p.name + " 명단에서 고르기", onchange: (ev) => recSave("linkRecord", [p.id, ev.target.value], p.name + " 님을 명단과 이었어요.") },
             el("option", { value: "", text: "명단에서 고르기" }), opts.map((m) => el("option", { value: m.id, text: m.name + " · " + m.team + (m.dept ? " " + m.dept : "") }))));
       }))));
+  }
+  // 다음 칸을 누르는 중에 입력이 끊기지 않게, 항목이 같으면 칸을 새로 만들지 않고 값만 맞춥니다.
+  function renderRecWeights(w) {
+    const box = $("#recWeights"), items = state.records.items, key = JSON.stringify(items);
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.replaceChildren(...items.map((t) => el("div", { class: "prow" }, el("b", { text: t }),
+        el("input", { type: "number", min: 0, max: 100, step: "any", inputmode: "decimal", "aria-label": t + " 비중",
+          onkeydown: (ev) => { if (ev.key === "Enter") ev.target.blur(); },
+          onchange: (ev) => recSave("setRecordWeight", [t, ev.target.value], "비중을 저장했어요.") }),
+        el("span", { class: "pct sub" }))));
+    }
+    [...box.children].forEach((row, i) => {
+      const inp = row.querySelector("input");
+      if (inp !== document.activeElement) inp.value = w[i];
+      row.querySelector(".pct").textContent = weightPct(w, i);
+    });
   }
   function renderRecCfg(yms) {
     const rec = state.records, byName = (a, b) => a.name.localeCompare(b.name, "ko");
