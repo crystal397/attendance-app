@@ -306,8 +306,8 @@
         if (byKey.has(k)) continue;
         const same = before.filter((p) => p.name === r.name);
         if (same.length) changedKey.push(r.name + " " + same.map((p) => p.key || "번호 없음").join("·") + " → " + (r.key || "번호 없음"));
-        else added.push(r.name);
         const p = { id: newId("r"), name: r.name, key: r.key, memberId: "", ex: false };
+        if (!same.length) added.push(p);
         rec.people.push(p); byKey.set(k, p);
       }
     }
@@ -337,9 +337,13 @@
     // 바로 앞 달에는 있었는데 새 달에 없는 사람(캡처에서 빠뜨렸는지 확인용)
     const all = Object.keys(rec.months).sort(), prev = all[all.indexOf(newest.ym) - 1];
     const here = new Set(rec.months[newest.ym].map((r) => r[0]));
-    const missing = prev ? rec.months[prev].filter((r) => !here.has(r[0])).map((r) => rec.people.find((p) => p.id === r[0]).name) : [];
+    const missing = prev ? rec.months[prev].filter((r) => !here.has(r[0])).map((r) => rec.people.find((p) => p.id === r[0])) : [];
     pruneRecords(db); relinkRecords(db);
-    return { months, items: rec.items.slice(), added: before.length ? added : [], changedKey, missing, skipped: skipped.size, excluded,
+    const hidden = hiddenRecords(rec, db.members, all[all.length - 1]);
+    for (const m of months) m.people = rec.months[m.ym].filter((r) => !hidden.has(r[0])).length;
+    const shown = (list) => list.filter((p) => !hidden.has(p.id)).map((p) => p.name);
+    return { months, items: rec.items.slice(), added: before.length ? shown(added) : [], changedKey, missing: shown(missing),
+      notInRoster: rec.people.filter((p) => here.has(p.id) && hidden.has(p.id)).map((p) => p.name), skipped: skipped.size, excluded,
       lostItems, unread: parsed.unread, dups: parsed.dups, unlinked: unlinkedRecords(db).length };
   }
   /** 어느 달에도 없는 사람은 지웁니다. */
@@ -363,6 +367,18 @@
       if (freeM.length === 1 && freeP.length === 1 && sameM.length === sameP.length) { p.memberId = freeM[0].id; taken.add(p.memberId); }
     }
   }
+  /**
+   * 출석부 명단에 없어서 기록 화면과 순위에서 빼는 사람의 id. 저장된 숫자는 지우지 않으므로 명단에 넣으면 다시 나옵니다.
+   * 같은 이름의 명단 사람이 아직 이어지지 않은 채 남아 있으면(동명이인 등) 빼지 않고 직접 고르게 둡니다.
+   * 이어졌는지는 ym 달에 있는 사람끼리만 따집니다. 번호가 바뀌어 새로 들어온 같은 사람을 빼지 않기 위해서입니다.
+   * 명단이 비어 있으면 아무도 빼지 않습니다.
+   */
+  function hiddenRecords(rec, members, ym) {
+    if (!members || !members.length) return new Set();
+    const here = new Set((rec.months[ym] || []).map((r) => r[0]));
+    const taken = new Set(rec.people.filter((p) => here.has(p.id) && p.memberId).map((p) => p.memberId));
+    return new Set(rec.people.filter((p) => !p.memberId && !members.some((m) => m.name === p.name && !taken.has(m.id))).map((p) => p.id));
+  }
   /** 가장 최근 달 사람 가운데 명단과 이어지지 않은 사람 */
   function unlinkedRecords(db) {
     const yms = Object.keys(db.records.months).sort();
@@ -372,19 +388,21 @@
   }
 
   /**
-   * 한 해의 종합 순위. 그 해 마지막 달 명단 기준.
+   * 한 해의 종합 순위. 그 해 마지막 달 명단 기준이고, members(출석부 명단)를 주면 거기 없는 사람은 뺍니다(100점 기준에서도).
    * 항목마다 순위에 드는 사람 중 최고 월평균(합계 ÷ 있던 개월 수)을 100점으로 놓고 비례해 점수를 매긴 뒤(0은 0점),
    * 비중대로 평균한 점수가 높은 순. 점수가 같으면 마지막 달 엑셀에서 앞에 있는 사람이 위입니다.
    * 저장된 달이 최소 개월 수보다 적은 연초에는 저장된 달 수를 최소로 씁니다.
    */
-  function rankRecords(rec, year) {
+  function rankRecords(rec, year, members) {
     const yms = Object.keys(rec.months).filter((ym) => ym.startsWith(year + "-")).sort();
     const weights = weightsOf(rec), sumW = weights.reduce((a, b) => a + b, 0);
-    if (!yms.length) return { yms, min: rec.min, weights, list: [] };
+    if (!yms.length) return { yms, min: rec.min, weights, list: [], hidden: 0 };
     const min = Math.min(rec.min, yms.length);
     const byId = new Map(rec.people.map((p) => [p.id, p]));
     const maps = yms.map((ym) => new Map(rec.months[ym].map((r) => [r[0], r])));
-    const list = rec.months[yms[yms.length - 1]].map((row, order) => {
+    const lastYm = yms[yms.length - 1], hide = hiddenRecords(rec, members, lastYm);
+    const lastRows = rec.months[lastYm].filter((row) => !hide.has(row[0]));
+    const list = lastRows.map((row, order) => {
       const p = byId.get(row[0]);
       const rows = maps.map((m) => m.get(row[0]) || null), count = rows.filter(Boolean).length;
       const sums = rec.items.map((_, i) => rows.reduce((a, r) => a + (r ? r[i + 1] : 0), 0));
@@ -398,7 +416,7 @@
       x.total = sumW ? Math.round(x.scores.reduce((a, v, i) => a + v * weights[i], 0) / sumW * 1e6) / 1e6 : 0;
     }
     ok.sort((a, b) => b.total - a.total || a.order - b.order).forEach((x, i) => { x.rank = i + 1; });
-    return { yms, min, weights, list: ok.concat(list.filter((x) => !x.ok)) };
+    return { yms, min, weights, list: ok.concat(list.filter((x) => !x.ok)), hidden: rec.months[lastYm].length - lastRows.length };
   }
 
   // ---------------------------------------------------------------- 읽기 도우미
@@ -1053,7 +1071,7 @@
     return { load: () => clone(saved), save: (db) => { saved = clone(db); }, peek: () => clone(saved) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords };
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;

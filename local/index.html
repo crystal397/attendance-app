@@ -2821,10 +2821,10 @@ html.lock, html.lock body { overflow: hidden; }
       box.replaceChildren(state.loaded ? emptyBox("아직 기록이 없어요", "위에서 기록 엑셀을 골라 추가하세요.") : loadingOrEmpty() || "");
       return;
     }
-    const r = AttStoreLib.rankRecords(rec, state.recYear), last = r.yms[r.yms.length - 1];
-    $("#recSub").textContent = state.recYear + "년 " + r.yms.length + "개월 · " + ymParts(last).m + "월 명단 " + r.list.length + "명 기준";
+    const r = AttStoreLib.rankRecords(rec, state.recYear, state.members), last = r.yms[r.yms.length - 1];
+    $("#recSub").textContent = state.recYear + "년 " + r.yms.length + "개월 · " + ymParts(last).m + "월 명단 " + r.list.length + "명 기준" + (r.hidden ? " · 출석부 명단에 없는 " + r.hidden + "명 제외" : "");
     renderRecLinks();
-    box.replaceChildren(monthly ? recMonthTable(r) : recRankTable(r));
+    box.replaceChildren(!r.list.length ? emptyBox("보여줄 사람이 없어요", "기록에 있는 사람이 출석부 명단에 없어요. 위 ‘명단 연결 확인’에서 이어주세요.") : monthly ? recMonthTable(r) : recRankTable(r));
     renderRecWeights(r.weights);
     renderRecCfg(yms);
   }
@@ -2866,17 +2866,18 @@ html.lock, html.lock body { overflow: hidden; }
   function renderRecLinks() {
     const rec = state.records, yms = Object.keys(rec.months).sort();
     const last = new Set(rec.months[yms[yms.length - 1]].map((r) => r[0]));
-    const list = rec.people.filter((p) => last.has(p.id) && !p.memberId);
+    const hidden = AttStoreLib.hiddenRecords(rec, state.members, yms[yms.length - 1]);
+    const list = rec.people.filter((p) => last.has(p.id) && !p.memberId).sort((a, b) => hidden.has(a.id) - hidden.has(b.id));
     const box = $("#recLinks"), open = !!(box.firstElementChild && box.firstElementChild.open);
     if (!list.length || !state.members.length) { box.replaceChildren(); return; }
     const taken = new Set(rec.people.map((p) => p.memberId).filter(Boolean));
     const free = sortMembers(state.members).filter((m) => !taken.has(m.id));
     box.replaceChildren(el("details", { class: "panel", open },
       el("summary", null, el("b", { text: "명단 연결 확인" }), " ", el("span", { class: "sub", text: list.length + "명" })),
-      el("p", { class: "sub", text: "이름만으로 앱 명단의 누구인지 알 수 없는 사람이에요. 고르면 표에 팀이 보여요. 앱 명단에 없는 사람이면 그대로 두세요. 순위 계산에는 영향이 없어요." }),
+      el("p", { class: "sub", text: "이름만으로 앱 명단의 누구인지 알 수 없는 사람이에요. ‘제외됨’은 명단에 같은 이름이 없어 기록과 순위에서 빠진 사람이에요. 이름 표기만 다른 사람이면 골라서 이어주세요. 다시 나와요." }),
       el("div", { class: "fpending" }, list.map((p) => {
         const opts = free.filter((m) => m.name === p.name).concat(free.filter((m) => m.name !== p.name));
-        return el("div", { class: "prow" }, el("b", { text: p.name + (p.key ? " (" + p.key + ")" : "") }),
+        return el("div", { class: "prow" }, el("b", { text: p.name + (p.key ? " (" + p.key + ")" : "") }), hidden.has(p.id) ? el("span", { class: "sub", text: "제외됨" }) : null,
           el("select", { "aria-label": p.name + " 명단에서 고르기", onchange: (ev) => recSave("linkRecord", [p.id, ev.target.value], p.name + " 님을 명단과 이었어요.") },
             el("option", { value: "", text: "명단에서 고르기" }), opts.map((m) => el("option", { value: m.id, text: m.name + " · " + m.team + (m.dept ? " " + m.dept : "") }))));
       }))));
@@ -2899,10 +2900,10 @@ html.lock, html.lock body { overflow: hidden; }
     });
   }
   function renderRecCfg(yms) {
-    const rec = state.records, byName = (a, b) => a.name.localeCompare(b.name, "ko");
+    const rec = state.records, hidden = AttStoreLib.hiddenRecords(rec, state.members, yms[yms.length - 1]), byName = (a, b) => a.name.localeCompare(b.name, "ko");
     if (document.activeElement !== $("#recMin")) $("#recMin").value = rec.min;
     $("#recExSel").replaceChildren(el("option", { value: "", text: "사람 고르기" }),
-      ...rec.people.filter((p) => !p.ex).sort(byName).map((p) => el("option", { value: p.id, text: recLabel(p) })));
+      ...rec.people.filter((p) => !p.ex && !hidden.has(p.id)).sort(byName).map((p) => el("option", { value: p.id, text: recLabel(p) })));
     const ex = rec.people.filter((p) => p.ex).sort(byName);
     $("#recExList").replaceChildren(...(ex.length ? ex.map((p) => el("div", { class: "prow" }, el("b", { text: recLabel(p) }),
       el("button", { type: "button", class: "small", text: "다시 넣기", onclick: () => recSave("setRecordExcluded", [p.id, false], p.name + " 님을 순위에 다시 넣었어요.") })))
@@ -2910,7 +2911,7 @@ html.lock, html.lock body { overflow: hidden; }
     $("#recMonths").replaceChildren(...yms.slice().reverse().map((ym) => {
       const del = armButton(el("button", { type: "button", class: "small danger", text: "삭제" }), "삭제", "정말 삭제",
         () => recSave("deleteRecordMonth", [ym], ymText(ym) + " 기록을 지웠어요."));
-      return el("div", { class: "prow" }, el("span", null, el("b", { text: ymText(ym) }), " · " + rec.months[ym].length + "명"), del);
+      return el("div", { class: "prow" }, el("span", null, el("b", { text: ymText(ym) }), " · " + rec.months[ym].filter((x) => !hidden.has(x[0])).length + "명"), del);
     }));
   }
   async function recSave(name, args, msg) {
@@ -2966,6 +2967,7 @@ html.lock, html.lock body { overflow: hidden; }
         news.length ? el("li", { text: "새로 추가: " + moText(news) }) : null,
         old.length ? el("li", { text: "새 내용으로 바꿈: " + moText(old) }) : null,
         el("li", { text: "항목: " + s.items.join(", ") }),
+        s.notInRoster.length ? el("li", { text: "출석부 명단에 없어 제외 " + s.notInRoster.length + "명: " + s.notInRoster.join(", ") }) : null,
         s.excluded.length ? el("li", { text: "순위에서 빼는 사람: " + s.excluded.join(", ") }) : null,
         s.skipped ? el("li", { text: "가장 최근 달 명단에 없어 넣지 않는 사람: " + s.skipped + "명" }) : null) : null,
       checks.length ? el("div", { class: "warnlist" }, el("b", { text: "캡처와 맞는지 확인해 주세요" }), el("ul", null, checks)) : null,

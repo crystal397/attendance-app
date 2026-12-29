@@ -88,6 +88,33 @@ await test("명단 잇기: 이름이 하나면 자동, 동명이인은 직접, �
   assert.equal((await recs(s)).people.find((x) => x.key === "20-**").memberId, "");
   assert.equal((await recs(s)).months["2026-01"].length, 3);
 });
+await test("출석부 명단에 없는 사람은 순위·100점 기준에서 빠지고, 명단에 넣으면 다시 나옴", async () => {
+  const { s } = fresh();
+  await s.bulkAdd([{ team: "1팀", name: "갑" }, { team: "1팀", name: "을" }, { team: "2팀", name: "을" }, { team: "2팀", name: "정" }]);
+  const file = () => parseRecordSheets({ "1월": sheet("2026년 1월", ["갑", "1", 4, 1], ["을", "2", 2, 2], ["을", "3", 1, 1], ["병", "4", 10, 10], ["정", "5", 1, 1], ["정", "6", 1, 1]) }, "");
+  assert.deepEqual((await s.previewRecords(file())).notInRoster, ["병"]);
+  const r = await s.importRecords(file());
+  assert.equal(r.months[0].people, 5);
+  const rank = async () => { const st = await s.getState("2026-12"); return rankRecords(st.records, "2026", st.members); };
+  let k = await rank();
+  assert.deepEqual([k.hidden, k.list.length, k.list[0].p.name, k.list[0].scores], [1, 5, "갑", [100, 50]]);
+  assert.equal((await recs(s)).months["2026-01"].length, 6);   // 숫자는 그대로 저장
+  // 동명이인은 하나를 이으면 남은 명단 사람이 없으므로 나머지가 빠짐
+  let st = await s.getState("2026-12");
+  await s.linkRecord(st.records.people.find((p) => p.key === "50-**").id, st.members.find((m) => m.name === "정").id);
+  assert.equal((await rank()).hidden, 2);
+  await s.bulkAdd([{ team: "1팀", name: "병" }]);
+  k = await rank();
+  assert.deepEqual([k.hidden, k.list[0].p.name], [1, "병"]);
+  st = await s.getState("2026-12");
+  await s.deleteMember(st.members.find((m) => m.name === "갑").id);
+  assert.equal((await rank()).list.some((x) => x.p.name === "갑"), false);
+  // 번호가 바뀐 같은 사람은 빠지지 않음
+  await s.importRecords(parseRecordSheets({ "2월": sheet("2026년 2월", ["병", "9", 1, 1]) }, ""));
+  assert.deepEqual((await rank()).list.map((x) => x.p.name), ["병"]);
+  // 명단이 비어 있으면 아무도 빼지 않음
+  assert.equal(rankRecords(await recs(s), "2026", []).hidden, 0);
+});
 await test("백업 → 되살리기에서 월별 기록이 그대로", async () => {
   const { ad, s } = fresh();
   await s.bulkAdd([{ team: "1팀", name: "갑" }]);
