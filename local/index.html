@@ -2420,56 +2420,72 @@ html.lock, html.lock body { overflow: hidden; }
       o.connect(g); g.connect(ac.destination);
       o.start(at); o.stop(at + dur + 0.05);
     }
-    // 북 한 번: 음이 뚝 떨어지는 낮은 소리 + 채가 닿는 둔한 잡음.
-    function hit(out, at, vol, from, to, dur) {
-      // [음높이 배수, 크기, 길이]: 낮은 울림 + 폰 스피커에서도 들리는 북 몸통 소리
-      for (const [k, v, l] of [[1, 0.8, 1], [2.3, 0.75, 0.75]]) {
-        const o = ac.createOscillator(), g = ac.createGain(), end = at + dur * l;
-        o.type = "triangle"; o.frequency.setValueAtTime(from * k, at); o.frequency.exponentialRampToValueAtTime(to * k, at + dur * 0.7);
-        g.gain.setValueAtTime(vol * v, at); g.gain.exponentialRampToValueAtTime(0.0001, end);
-        o.connect(g); g.connect(out); o.start(at); o.stop(end + 0.02);
-      }
-      const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
-      n.buffer = drum.noise; f.type = "lowpass"; f.frequency.value = 600;
-      ng.gain.setValueAtTime(vol * 0.6, at); ng.gain.exponentialRampToValueAtTime(0.0001, at + Math.min(0.12, dur * 0.5));
-      n.connect(f); f.connect(ng); ng.connect(out); n.start(at); n.stop(at + 0.15);
+    // 시상식 북소리: 작은북 굴리기(통 울림 + 스내어 줄의 '촤' 하는 잡음) + 밑에 깔리는 큰북 + 홀 울림
+    function env(out, at, vol, dur) {
+      const g = ac.createGain();
+      g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      g.connect(out);
+      return g;
     }
+    function thump(out, at, vol, from, to, dur) {
+      const o = ac.createOscillator();
+      o.type = "triangle"; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + dur * 0.6);
+      o.connect(env(out, at, vol, dur)); o.start(at); o.stop(at + dur + 0.02);
+    }
+    function hiss(out, at, vol, dur) {
+      const n = ac.createBufferSource();
+      n.buffer = drum.noise; n.connect(env(out, at, vol, dur));
+      n.start(at, Math.random() * (drum.noise.duration - dur - 0.05)); n.stop(at + dur + 0.02);
+    }
+    function noiseBuf(sec, ch, shape) {
+      const b = ac.createBuffer(ch, Math.ceil(ac.sampleRate * sec), ac.sampleRate);
+      for (let c = 0; c < ch; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * shape(i / d.length); }
+      return b;
+    }
+    function filter(type, freq, to) { const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.connect(to); return f; }
     function drumReady() {
       if (!ready()) return false;
       if (!drum) {
-        const noise = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.2), ac.sampleRate), d = noise.getChannelData(0);
-        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination); // 겹쳐도 찢어지지 않게
-        // 살짝 눌러 배음을 더합니다. 낮은 음을 잘 못 내는 폰 스피커에서도 묵직하게 들립니다.
-        const warm = ac.createWaveShaper(), curve = new Float32Array(1025);
-        for (let i = 0; i < 1025; i++) curve[i] = (Math.tanh((i / 512 - 1) * 5 + 0.6) - Math.tanh(0.6)) * 0.75;
-        warm.curve = curve; warm.connect(comp);
-        drum = { noise, out: warm, bus: null };
+        const hall = ac.createConvolver(), wet = ac.createGain();
+        hall.buffer = noiseBuf(1.1, 2, (x) => Math.pow(1 - x, 3)); wet.gain.value = 0.3;
+        hall.connect(wet); wet.connect(comp);
+        drum = { noise: noiseBuf(3, 1, () => 1), comp, hall, bus: null };
       }
       return true;
     }
+    function drumBus() { const b = ac.createGain(); b.connect(drum.comp); b.connect(drum.hall); return b; }
     function hush() { if (drum && drum.bus) { drum.bus.disconnect(); drum.bus = null; } }
     return {
       get on() { return on; },
       toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); else hush(); return on; },
       unlock() { ready(); },
       tick() { if (ready()) tone(1400, ac.currentTime, 0.04, "square", 0.035); },
-      /** 두구두구: ms 동안 점점 크고 빠르게 */
+      /** 작은북 굴리기: ms 동안 작게 시작해 점점 크게 */
       roll(ms) {
         if (!drumReady()) return;
         hush();
-        drum.bus = ac.createGain(); drum.bus.connect(drum.out);
-        const t0 = ac.currentTime + 0.03;
-        for (let t = 0, i = 0; t < ms / 1000 - 0.03; i++) {
-          const p = t / (ms / 1000), hi = i % 2 === 0;
-          hit(drum.bus, t0 + t, (0.18 + 0.6 * p * p) * (i % 4 === 0 ? 1.25 : hi ? 1 : 0.8), hi ? 160 : 128, hi ? 72 : 60, 0.24);
-          t += 0.12 - 0.05 * p;
+        const bus = drum.bus = drumBus();
+        const wires = filter("highpass", 900, filter("lowpass", 6500, bus));
+        const t0 = ac.currentTime + 0.03, end = ms / 1000 - 0.04;
+        // 양손이 번갈아 치므로 간격과 세기를 조금씩 흔들어 기계 소리처럼 들리지 않게 합니다.
+        for (let t = 0, i = 0; t < end; i++) {
+          const p = t / end, v = (0.16 + 0.84 * p * p) * (i % 2 ? 0.82 : 1) * (0.88 + Math.random() * 0.24);
+          hiss(wires, t0 + t, v * 0.55, 0.085);
+          thump(bus, t0 + t, v * 0.4, 250, 185, 0.075);
+          if (i % 3 === 0) thump(bus, t0 + t, v * 0.35, 105, 72, 0.22);
+          t += (0.05 - 0.008 * p) * (0.94 + Math.random() * 0.12);
         }
       },
       hush,
-      boom() {
+      /** 공개 순간: 큰북 + 심벌. 1위는 더 크고 길게 */
+      boom(big) {
         hush();
-        if (drumReady()) hit(drum.out, ac.currentTime + 0.01, 1, 150, 36, 1.5);
+        if (!drumReady()) return;
+        const bus = drum.bus = drumBus(), at = ac.currentTime + 0.01;
+        thump(bus, at, 0.65, 150, 46, 0.7);
+        hiss(filter("highpass", 900, bus), at, 0.28, 0.12);
+        hiss(filter("highpass", 4200, bus), at, big ? 0.55 : 0.3, big ? 2.4 : 1.1);
       },
       win(big) {
         if (!ready()) return;
@@ -2698,7 +2714,7 @@ html.lock, html.lock body { overflow: hidden; }
       card.style.transform = "";
       card.className = "pd-card hit" + (g.length > 1 ? " many" : "");
       card.replaceChildren(...g.map((t) => el("div", null, el("div", { class: "pd-name", text: pdName(t) }), el("div", { class: "pd-pts", text: fmt(t.final) + "점" }))));
-      sfx.boom();
+      sfx.boom(first);
       if (first) setTimeout(() => { if (live()) sfx.win(true); }, 250);
       if (first && !still) confetti.burst(true, $("#pdConfetti"), card);
       setTimeout(() => {
