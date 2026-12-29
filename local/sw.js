@@ -5,13 +5,16 @@
  * 앱 파일을 고쳐서 다시 올릴 때는 아래 VERSION을 바꿔 주세요.
  * 그래야 폰이 새 파일을 받아 갑니다(다음에 앱을 열 때 적용).
  */
-const VERSION = "2026-12-29.6";
+const VERSION = "2026-12-29.7";
 const CACHE = "attendance-" + VERSION;
 const FILES = [
   "./",
   "index.html",
   "store.js",
   "vendor/xlsx.full.min.js",
+  "sounds/drumroll.mp3",
+  "sounds/tada.mp3",
+  "sounds/applause.mp3",
   "manifest.webmanifest",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",

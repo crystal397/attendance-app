@@ -36,3 +36,11 @@
 | `test-draw.mjs`, `test-fruit.mjs`, `test-score.mjs` | 추첨·🍇관리·팀 점수(가입일 포함) 계산 시험 (`node test-score.mjs`처럼 실행) |
 
 설치는 [local/설치안내.md](local/설치안내.md)를 따라 하면 됩니다.
+
+## 소리 출처
+
+순위 발표에 쓰는 소리(`local/sounds/`)는 모두 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 음원을 필요한 부분만 잘라 쓴 것입니다.
+
+- `drumroll.mp3`: [16 Second Drum Roll with Cymbal Accent](https://freesound.org/s/577613/) (MissloonerVoiceOver255)
+- `tada.mp3`: [triumph tada horns 1 eo](https://freesound.org/s/592096/) (Empiremonkey)
+- `applause.mp3`: [Applause 1](https://freesound.org/s/277022/) (Sandermotions)

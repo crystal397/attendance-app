@@ -2420,72 +2420,75 @@ html.lock, html.lock body { overflow: hidden; }
       o.connect(g); g.connect(ac.destination);
       o.start(at); o.stop(at + dur + 0.05);
     }
-    // 시상식 북소리: 작은북 굴리기(통 울림 + 스내어 줄의 '촤' 하는 잡음) + 밑에 깔리는 큰북 + 홀 울림
-    function env(out, at, vol, dur) {
-      const g = ac.createGain();
-      g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      g.connect(out);
-      return g;
+    // 순위 발표 소리(실제 녹음, 모두 CC0. 출처는 README). 바꿀 때는 파일과 아래 값만 고치면 됩니다.
+    // from~to: 파일에서 쓸 구간(초), gain: 크기. 북은 to 지점이 가장 센 곳이라 끝에서부터 거꾸로 필요한 만큼 씁니다.
+    const CLIPS = {
+      roll: { file: "sounds/drumroll.mp3", from: 0.1, to: 5.25, gain: 0.9 },
+      reveal: { file: "sounds/tada.mp3", from: 0.3, to: 4.5, gain: 2 },
+      clap: { file: "sounds/applause.mp3", from: 0.3, to: 6, gain: 1.6 },
+    };
+    /** 소리 파일을 미리 읽어 둡니다. 못 읽어도 발표는 소리 없이 진행됩니다. */
+    function prep() {
+      if (!ready()) return Promise.resolve();
+      return Promise.all(Object.values(CLIPS).map((x) => x.job || (x.job = fetch(x.file)
+        .then((r) => { if (!r.ok) throw new Error(x.file); return r.arrayBuffer(); })
+        .then((b) => new Promise((res, rej) => { ac.decodeAudioData(b, res, rej); }))
+        .then((b) => { x.buf = b; }, () => { x.job = null; }))));
     }
-    function thump(out, at, vol, from, to, dur) {
-      const o = ac.createOscillator();
-      o.type = "triangle"; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + dur * 0.6);
-      o.connect(env(out, at, vol, dur)); o.start(at); o.stop(at + dur + 0.02);
-    }
-    function hiss(out, at, vol, dur) {
-      const n = ac.createBufferSource();
-      n.buffer = drum.noise; n.connect(env(out, at, vol, dur));
-      n.start(at, Math.random() * (drum.noise.duration - dur - 0.05)); n.stop(at + dur + 0.02);
-    }
-    function noiseBuf(sec, ch, shape) {
-      const b = ac.createBuffer(ch, Math.ceil(ac.sampleRate * sec), ac.sampleRate);
-      for (let c = 0; c < ch; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * shape(i / d.length); }
-      return b;
-    }
-    function filter(type, freq, to) { const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.connect(to); return f; }
-    function drumReady() {
-      if (!ready()) return false;
+    // 소리마다 새 통로를 만들어, 다음 소리가 나올 때 앞 소리만 부드럽게 줄입니다.
+    function openBus() {
+      if (!ready()) return null;
+      hush();
       if (!drum) {
-        const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination); // 겹쳐도 찢어지지 않게
-        const hall = ac.createConvolver(), wet = ac.createGain();
-        hall.buffer = noiseBuf(1.1, 2, (x) => Math.pow(1 - x, 3)); wet.gain.value = 0.3;
-        hall.connect(wet); wet.connect(comp);
-        drum = { noise: noiseBuf(3, 1, () => 1), comp, hall, bus: null };
+        const lim = ac.createDynamicsCompressor(), out = ac.createGain();
+        lim.threshold.value = -8; lim.ratio.value = 20; lim.attack.value = 0.002;
+        out.gain.value = 0.5; // 압축기가 키운 만큼 줄여 찢어지지 않게
+        lim.connect(out); out.connect(ac.destination);
+        drum = { lim, bus: null };
       }
-      return true;
+      drum.bus = ac.createGain(); drum.bus.connect(drum.lim);
+      return drum.bus;
     }
-    function drumBus() { const b = ac.createGain(); b.connect(drum.comp); b.connect(drum.hall); return b; }
-    function hush() { if (drum && drum.bus) { drum.bus.disconnect(); drum.bus = null; } }
+    function hush() {
+      if (!drum || !drum.bus) return;
+      const b = drum.bus; drum.bus = null;
+      b.gain.setTargetAtTime(0, ac.currentTime, 0.06);
+      setTimeout(() => b.disconnect(), 500);
+    }
+    /** 구간 재생: rise면 작게 시작해 점점 크게, 아니면 끝에서 서서히 작게 */
+    function play(out, x, at, from, len, rise) {
+      if (!x.buf) return;
+      const n = ac.createBufferSource(), g = ac.createGain(), fade = rise ? 0.04 : Math.min(0.9, len / 2);
+      n.buffer = x.buf; n.connect(g); g.connect(out);
+      g.gain.setValueAtTime(x.gain * (rise ? 0.2 : 1), at);
+      if (rise) g.gain.linearRampToValueAtTime(x.gain, at + len - fade); else g.gain.setValueAtTime(x.gain, at + len - fade);
+      g.gain.linearRampToValueAtTime(0.0001, at + len);
+      n.start(at, from, len);
+    }
+    function thump(out, at, vol) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "triangle"; o.frequency.setValueAtTime(170, at); o.frequency.exponentialRampToValueAtTime(52, at + 0.4);
+      g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.7);
+      o.connect(g); g.connect(out); o.start(at); o.stop(at + 0.75);
+    }
     return {
       get on() { return on; },
       toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); else hush(); return on; },
       unlock() { ready(); },
       tick() { if (ready()) tone(1400, ac.currentTime, 0.04, "square", 0.035); },
-      /** 작은북 굴리기: ms 동안 작게 시작해 점점 크게 */
+      prep, hush,
+      /** 두구두구: ms 동안 점점 크게 */
       roll(ms) {
-        if (!drumReady()) return;
-        hush();
-        const bus = drum.bus = drumBus();
-        const wires = filter("highpass", 900, filter("lowpass", 6500, bus));
-        const t0 = ac.currentTime + 0.03, end = ms / 1000 - 0.04;
-        // 양손이 번갈아 치므로 간격과 세기를 조금씩 흔들어 기계 소리처럼 들리지 않게 합니다.
-        for (let t = 0, i = 0; t < end; i++) {
-          const p = t / end, v = (0.16 + 0.84 * p * p) * (i % 2 ? 0.82 : 1) * (0.88 + Math.random() * 0.24);
-          hiss(wires, t0 + t, v * 0.55, 0.085);
-          thump(bus, t0 + t, v * 0.4, 250, 185, 0.075);
-          if (i % 3 === 0) thump(bus, t0 + t, v * 0.35, 105, 72, 0.22);
-          t += (0.05 - 0.008 * p) * (0.94 + Math.random() * 0.12);
-        }
+        const bus = openBus(), x = CLIPS.roll, len = Math.min(ms / 1000, x.to - x.from);
+        if (bus) play(bus, x, ac.currentTime + 0.02 + ms / 1000 - len, x.to - len, len, true);
       },
-      hush,
-      /** 공개 순간: 큰북 + 심벌. 1위는 더 크고 길게 */
-      boom(big) {
-        hush();
-        if (!drumReady()) return;
-        const bus = drum.bus = drumBus(), at = ac.currentTime + 0.01;
-        thump(bus, at, 0.65, 150, 46, 0.7);
-        hiss(filter("highpass", 900, bus), at, 0.28, 0.12);
-        hiss(filter("highpass", 4200, bus), at, big ? 0.55 : 0.3, big ? 2.4 : 1.1);
+      /** 공개 순간. 1위는 짜잔! + 긴 박수, 3·2위는 쿵! + 짧은 박수 */
+      reveal(first) {
+        const bus = openBus(), r = CLIPS.reveal, c = CLIPS.clap;
+        if (!bus) return;
+        const at = ac.currentTime + 0.01;
+        if (first) play(bus, r, at, r.from, r.to - r.from); else thump(bus, at, 0.9);
+        play(bus, c, at + (first ? 0.5 : 0.25), c.from, first ? c.to - c.from : 2.2);
       },
       win(big) {
         if (!ready()) return;
@@ -2674,13 +2677,21 @@ html.lock, html.lock body { overflow: hidden; }
     Object.assign(podium, { run: podium.run + 1, groups: podiumGroups(list), idx: 0, done: false });
     $("#pdMonth").textContent = monthOf(state.ym) + " 팀 순위 발표";
     syncSoundBtn();
+    $("#pdTitle").textContent = "";
+    $("#pdBody").replaceChildren();
     $("#podium").hidden = false;
     document.documentElement.classList.add("lock");
     $("#pdClose").focus({ preventScroll: true });
     revealNext();
   }
 
+  // 소리 파일을 읽을 때까지 잠깐(길어도 1.5초) 기다렸다가 시작합니다.
   function revealNext() {
+    const run = podium.run;
+    $("#pdNext").classList.add("wait");
+    Promise.race([sfx.prep(), new Promise((r) => setTimeout(r, 1500))]).then(() => { if (run === podium.run) drumAndReveal(); });
+  }
+  function drumAndReveal() {
     const s = podium, run = s.run, g = s.groups[s.idx], first = g[0].rank === 1, ms = PD_ROLL[g[0].rank];
     const live = () => run === s.run, still = reducedMotion();
     const title = $("#pdTitle"), btn = $("#pdNext");
@@ -2690,7 +2701,6 @@ html.lock, html.lock body { overflow: hidden; }
     btn.classList.add("wait");
     const card = el("div", { class: "pd-card" }, el("div", { class: "pd-q", "aria-hidden": "true", text: "?" }));
     $("#pdBody").replaceChildren(card);
-    sfx.unlock();
     sfx.roll(ms);
 
     // 북소리와 함께 점점 크게 떨립니다.
@@ -2714,8 +2724,7 @@ html.lock, html.lock body { overflow: hidden; }
       card.style.transform = "";
       card.className = "pd-card hit" + (g.length > 1 ? " many" : "");
       card.replaceChildren(...g.map((t) => el("div", null, el("div", { class: "pd-name", text: pdName(t) }), el("div", { class: "pd-pts", text: fmt(t.final) + "점" }))));
-      sfx.boom(first);
-      if (first) setTimeout(() => { if (live()) sfx.win(true); }, 250);
+      sfx.reveal(first);
       if (first && !still) confetti.burst(true, $("#pdConfetti"), card);
       setTimeout(() => {
         if (!live()) return;
@@ -2755,7 +2764,7 @@ html.lock, html.lock body { overflow: hidden; }
     if (podium.done) closePodium(); else revealNext();
   });
   $("#pdClose").addEventListener("click", closePodium);
-  $("#pdSound").addEventListener("click", () => { sfx.toggle(); syncSoundBtn(); });
+  $("#pdSound").addEventListener("click", () => { sfx.toggle(); sfx.prep(); syncSoundBtn(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closePodium(); });
 
   $("#drawCopy").addEventListener("click", () => {
