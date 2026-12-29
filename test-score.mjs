@@ -17,7 +17,7 @@ function app(members, att, extra) {
   const state = { ym: "2026-11", members, att, attExtra: {}, holidays: new Set(), startDate: "", points: { aMember: 3, aLeader: -5, b: 1 }, ...extra };
   const pad = (n) => String(n).padStart(2, "0");
   return new Function("state", "pad", "todayYm", "todayD", "sortMembers", "getChecks",
-    src + "; return { computeScores, sheetStats, monthDays, membersIn, joinedOn };")(
+    src + "; return { podiumGroups, computeScores, sheetStats, monthDays, membersIn, joinedOn };")(
     state, pad, "2026-11", 30, (l) => l, (id, d) => (att[id] && att[id][pad(d)]) || "");
 }
 const all = (letter) => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [String(i + 1).padStart(2, "0"), letter]));
@@ -32,6 +32,20 @@ test("가입일이 없으면 예전과 같은 점수", () => {
   assert.equal(r.days.length, 21);
   const t1 = r.list.find((t) => t.team === "1팀"), t2 = r.list.find((t) => t.team === "2팀");
   assert.deepEqual([r.avg, t1.size, t1.final, t2.penalty, t2.final], [2, 2, 63, -105, 63 - 105]);
+});
+
+test("동점은 공동 순위, 발표는 3위 → 2위 → 1위", () => {
+  const run = (days) => {
+    const ms = days.map((_, i) => mem("m" + i, (i + 1) + "팀"));
+    const a = app(ms, Object.fromEntries(days.map((n, i) => ["m" + i, Object.fromEntries(Object.entries(all("P")).slice(0, n))])));
+    const { list } = a.computeScores();
+    return [list.map((t) => t.rank), a.podiumGroups(list).map((g) => g.map((t) => t.team))];
+  };
+  assert.deepEqual(run([30, 20, 10, 5]), [[1, 2, 3, 4], [["3팀"], ["2팀"], ["1팀"]]]);
+  assert.deepEqual(run([30, 30, 10, 5]), [[1, 1, 3, 4], [["3팀"], ["1팀", "2팀"]]]);
+  assert.deepEqual(run([30, 20, 20, 5]), [[1, 2, 2, 4], [["2팀", "3팀"], ["1팀"]]]);
+  assert.deepEqual(run([30, 20, 10, 10]), [[1, 2, 3, 3], [["3팀", "4팀"], ["2팀"], ["1팀"]]]);
+  assert.deepEqual(run([5, 30]), [[1, 2], [["1팀"], ["2팀"]]]);
 });
 
 test("중간 가입자는 날수만큼 인원으로 세어, 모두 나온 팀끼리는 점수가 같음", () => {

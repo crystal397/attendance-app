@@ -349,6 +349,29 @@ html.lock, html.lock body { overflow: hidden; }
 .stage-btn { height: 56px; width: min(100%, 340px); border-radius: 28px; font-size: 18px; background: var(--gold); color: #1B1405; }
 .stage-btn.wait { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .stage-title.last, .reel.hit .reel-row.win .rn, .stage-list li { animation: none; } }
+/* 팀 순위 발표: 추첨 무대와 같은 바탕에 3위 → 2위 → 1위를 하나씩 */
+.cover { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 18px; text-align: center; }
+.cover .q { font-size: 34px; line-height: 1; letter-spacing: .3em; margin-right: -.3em; color: var(--accent); font-weight: 700; }
+.cover .btn { width: min(100%, 300px); }
+.podium { transition: background .6s; }
+.podium.gold { background: radial-gradient(120% 80% at 50% 38%, #6B4E12 0%, #2A1E08 55%, #0E0A03 100%); }
+.pd-card { width: min(100%, 560px); min-height: 190px; border-radius: 22px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.16); padding: 24px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; will-change: transform; }
+.pd-card.hit { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 70px rgba(245,196,81,.35); animation: slam .5s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes slam { from { transform: scale(1.25); } to { transform: none; } }
+.pd-q { font-size: 110px; line-height: 1; font-weight: 700; color: var(--gold); }
+.pd-name { font-size: clamp(28px, 8.5vw, 52px); font-weight: 700; line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; color: var(--gold); }
+.pd-card.many .pd-name { font-size: clamp(20px, 5.5vw, 30px); }
+.pd-pts { font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; }
+.pd-card.many { gap: 8px; max-height: 60vh; overflow-y: auto; justify-content: safe center; }
+.pd-card.many .pd-pts { font-size: 16px; }
+.pd-steps { width: min(100%, 560px); display: flex; align-items: flex-end; gap: 8px; }
+.pd-step { flex: 1 1 0; min-width: 0; text-align: center; display: flex; flex-direction: column; gap: 8px; animation: pop .35s ease-out; }
+.pd-step b { display: block; font-size: 15px; line-height: 1.3; word-break: keep-all; overflow-wrap: anywhere; }
+.pd-step small { display: block; font-family: var(--mono); color: var(--dim); font-size: 13px; }
+.pd-block { border-radius: 12px 12px 0 0; background: rgba(255,255,255,.12); padding-top: 12px; font-weight: 700; font-size: 18px; }
+.pd-step.r1 .pd-block { height: 170px; background: var(--gold); color: #1B1405; } .pd-step.r2 .pd-block { height: 115px; } .pd-step.r3 .pd-block { height: 75px; }
+.pd-step.r1 b { color: var(--gold); font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .pd-card.hit, .pd-step { animation: none; } .podium { transition: none; } }
 .drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
 .lrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -685,6 +708,23 @@ html.lock, html.lock body { overflow: hidden; }
   <div class="stage-actions"><button type="button" class="btn stage-btn" id="stageNext">다음 당첨자 뽑기</button></div>
 </div>
 
+<div id="podium" class="stage podium" role="dialog" aria-modal="true" aria-labelledby="pdTitle" hidden>
+  <canvas id="pdConfetti" aria-hidden="true"></canvas>
+  <div class="stage-top">
+    <span class="stage-month" id="pdMonth"></span>
+    <button type="button" class="stage-icon" id="pdSound" aria-label="효과음 끄기">
+      <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/></svg>
+      <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button type="button" class="stage-icon" id="pdClose" aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="stage-main">
+    <p class="stage-title" id="pdTitle"></p>
+    <div id="pdBody" style="display: contents" aria-live="polite"></div>
+  </div>
+  <div class="stage-actions"><button type="button" class="btn stage-btn" id="pdNext"></button></div>
+</div>
+
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="store.js"></script>
 <script>
@@ -703,7 +743,7 @@ html.lock, html.lock body { overflow: hidden; }
   const state = {
     ym: todayYm, day: todayD,
     team: loadPref("team", "all"),
-    tab: loadPref("tab", "check"),
+    tab: loadPref("tab", "check"), scoreOpen: false,
     members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
     startDate: "",
     drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [], teamAlias: {}, rosterView: loadPref("rosterView", "table"),
@@ -1024,7 +1064,14 @@ html.lock, html.lock body { overflow: hidden; }
       t.final = t.adj + t.penalty;
     }
     list.sort((a, b) => b.final - a.final || a.team.localeCompare(b.team, "ko"));
+    // 점수가 같으면 공동 순위(1, 1, 3위). 나눗셈 끝자리 오차는 같은 점수로 봅니다.
+    list.forEach((t, i) => { t.rank = i && Math.abs(list[i - 1].final - t.final) < 1e-6 ? list[i - 1].rank : i + 1; });
+    for (const t of list) t.tied = list.some((x) => x !== t && x.rank === t.rank);
     return { list, avg, days, weds };
+  }
+  /** 발표 차례: 3위 → 2위 → 1위. 공동 순위는 한 번에 [[팀, …], …] */
+  function podiumGroups(list) {
+    return [3, 2, 1].map((r) => list.filter((t) => t.rank === r)).filter((g) => g.length);
   }
   // </score-logic>
   const people2 = (x) => String(Math.round(x * 100) / 100); // 인원은 소수 둘째 자리까지
@@ -1559,7 +1606,8 @@ html.lock, html.lock body { overflow: hidden; }
       return;
     }
     $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + people2(avg) + "명";
-    list.forEach((t, i) => {
+    if (!state.scoreOpen) { box.append(scoreCover(list)); return; }
+    list.forEach((t) => {
       const leaders = t.people.filter((x) => x.m.role === "leader").map((x) => x.m.name);
       const table = el("table", {},
         el("thead", {}, el("tr", {}, ["이름", "A일수", "P", "M", "W", "점수"].map((h) => el("th", { text: h })))),
@@ -1570,17 +1618,26 @@ html.lock, html.lock body { overflow: hidden; }
           el("td", { text: x.mm }),
           el("td", { text: x.w + "/" + x.weds }),
           el("td", { class: x.total < 0 ? "neg" : x.total > 0 ? "pos" : "", text: (x.total > 0 ? "+" : "") + fmt(x.total) })))));
-      box.append(el("div", { class: "score" + (i === 0 ? " first" : "") },
+      box.append(el("div", { class: "score" + (t.rank === 1 ? " first" : "") },
         el("div", { class: "srow" },
-          el("div", { class: "rank", text: (i + 1) + "위" }),
+          el("div", { class: "rank", text: t.rank + "위" }),
           el("div", { class: "sname" }, el("h3", { text: t.team }),
-            el("p", { class: "sub", text: t.people.length + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
+            el("p", { class: "sub", text: (t.tied ? "공동 " + t.rank + "위 · " : "") + t.people.length + "명" + (leaders.length ? " · 팀장 " + leaders.join(", ") : " · 팀장 없음") })),
           el("div", { class: "final", text: fmt(t.final) })),
         el("div", { class: "calc" },
           el("span", { text: "가산점 " + fmt(t.bonus) + " ÷ " + people2(t.size) + "명 × " + people2(avg) + "명 = " + fmt(t.adj) }),
           el("span", { class: t.penalty < 0 ? "neg" : "", text: "팀장 감점 " + fmt(t.penalty) })),
         el("details", {}, el("summary", { text: "사람별 보기" }), el("div", { class: "tablewrap" }, table))));
     });
+  }
+
+  // 발표 전에 결과가 보이지 않게, 탭을 열거나 달을 바꾸면 순위를 먼저 가립니다.
+  function scoreCover(list) {
+    return el("div", { class: "score cover" },
+      el("div", { class: "q", "aria-hidden": "true", text: "???" }),
+      el("p", { class: "sub", text: "순위를 가려 두었어요." }),
+      el("button", { type: "button", class: "btn", text: "순위 발표 시작", onclick: () => openPodium(list) }),
+      el("button", { type: "button", class: "btn secondary", text: "바로 보기", onclick: () => { state.scoreOpen = true; renderScore(); } }));
   }
 
   // 부서 옆 작은 직책 배지. 대문자와 소문자는 색으로도 구분합니다.
@@ -2345,7 +2402,7 @@ html.lock, html.lock body { overflow: hidden; }
 
   // 효과음: 파일 없이 브라우저에서 바로 만든 소리. 끄고 켠 상태는 이 기기에 기억합니다.
   const sfx = (() => {
-    let ac = null, on = loadPref("drawSound", "on") !== "off";
+    let ac = null, drum = null, on = loadPref("drawSound", "on") !== "off";
     function ready() {
       if (!on) return null;
       try {
@@ -2363,11 +2420,50 @@ html.lock, html.lock body { overflow: hidden; }
       o.connect(g); g.connect(ac.destination);
       o.start(at); o.stop(at + dur + 0.05);
     }
+    // 북 한 번: 음이 뚝 떨어지는 낮은 소리 + 채가 닿는 짧은 잡음. 폰 스피커에서도 들리게 너무 낮지 않게.
+    function hit(out, at, vol, from, to, dur) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = "triangle"; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + dur * 0.7);
+      g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      o.connect(g); g.connect(out); o.start(at); o.stop(at + dur + 0.02);
+      const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+      n.buffer = drum.noise; f.type = "lowpass"; f.frequency.value = 1100;
+      ng.gain.setValueAtTime(vol * 0.5, at); ng.gain.exponentialRampToValueAtTime(0.0001, at + Math.min(0.12, dur * 0.5));
+      n.connect(f); f.connect(ng); ng.connect(out); n.start(at); n.stop(at + 0.15);
+    }
+    function drumReady() {
+      if (!ready()) return false;
+      if (!drum) {
+        const noise = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.2), ac.sampleRate), d = noise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination); // 겹쳐도 찢어지지 않게
+        drum = { noise, comp, bus: null };
+      }
+      return true;
+    }
+    function hush() { if (drum && drum.bus) { drum.bus.disconnect(); drum.bus = null; } }
     return {
       get on() { return on; },
-      toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); return on; },
+      toggle() { on = !on; savePref("drawSound", on ? null : "off"); if (on) ready(); else hush(); return on; },
       unlock() { ready(); },
       tick() { if (ready()) tone(1400, ac.currentTime, 0.04, "square", 0.035); },
+      /** 두구두구: ms 동안 점점 크고 빠르게 */
+      roll(ms) {
+        if (!drumReady()) return;
+        hush();
+        drum.bus = ac.createGain(); drum.bus.connect(drum.comp);
+        const t0 = ac.currentTime + 0.03;
+        for (let t = 0, i = 0; t < ms / 1000 - 0.03; i++) {
+          const p = t / (ms / 1000), hi = i % 2 === 0;
+          hit(drum.bus, t0 + t, (0.18 + 0.6 * p * p) * (i % 4 === 0 ? 1.25 : hi ? 1 : 0.8), hi ? 210 : 165, hi ? 95 : 80, 0.13);
+          t += 0.1 - 0.045 * p;
+        }
+      },
+      hush,
+      boom() {
+        hush();
+        if (drumReady()) hit(drum.comp, ac.currentTime + 0.01, 1, 190, 48, 0.9);
+      },
       win(big) {
         if (!ready()) return;
         const t = ac.currentTime + 0.02;
@@ -2410,10 +2506,10 @@ html.lock, html.lock body { overflow: hidden; }
       raf = parts.length ? requestAnimationFrame(step) : 0;
     }
     return {
-      burst(big) {
-        if (!cv) { cv = $("#confetti"); ctx = cv.getContext("2d"); }
+      burst(big, canvas = $("#confetti"), from = $("#reel")) {
+        if (cv !== canvas) { cv = canvas; ctx = cv.getContext("2d"); }
         fit();
-        const r = $("#reel").getBoundingClientRect(), W = innerWidth, H = innerHeight;
+        const r = from.getBoundingClientRect(), W = innerWidth, H = innerHeight;
         spray(r.left + r.width / 2, r.top + r.height / 2, big ? 150 : 100, -Math.PI / 2, Math.PI * 1.2, big ? 15 : 12);
         if (big) { spray(0, H * 0.85, 100, -Math.PI / 3, 0.7, 23); spray(W, H * 0.85, 100, -Math.PI * 2 / 3, 0.7, 23); }
         if (!raf) { prev = performance.now(); raf = requestAnimationFrame(step); }
@@ -2529,9 +2625,10 @@ html.lock, html.lock body { overflow: hidden; }
   }
 
   function syncSoundBtn() {
-    const b = $("#stageSound");
-    b.classList.toggle("off", !sfx.on);
-    b.setAttribute("aria-label", sfx.on ? "효과음 끄기" : "효과음 켜기");
+    for (const b of [$("#stageSound"), $("#pdSound")]) {
+      b.classList.toggle("off", !sfx.on);
+      b.setAttribute("aria-label", sfx.on ? "효과음 끄기" : "효과음 켜기");
+    }
   }
 
   $("#stageNext").addEventListener("click", () => {
@@ -2543,6 +2640,100 @@ html.lock, html.lock body { overflow: hidden; }
   $("#stageClose").addEventListener("click", closeStage);
   $("#stageSound").addEventListener("click", () => { sfx.toggle(); syncSoundBtn(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#stage").hidden) closeStage(); });
+
+  // ---------- 팀 순위 발표 (3위 → 2위 → 1위) ----------
+  const podium = { run: 0, groups: [], idx: 0, done: false };
+  const PD_ROLL = { 3: 2000, 2: 3000, 1: 5000 }, PD_HUSH = 600;
+  const pdRank = (g) => (g.length > 1 ? "공동 " : "") + g[0].rank + "위";
+  const pdName = (t) => t.team + (state.teamAlias[t.team] ? " · " + state.teamAlias[t.team] : "");
+
+  function openPodium(list) {
+    Object.assign(podium, { run: podium.run + 1, groups: podiumGroups(list), idx: 0, done: false });
+    $("#pdMonth").textContent = monthOf(state.ym) + " 팀 순위 발표";
+    syncSoundBtn();
+    $("#podium").hidden = false;
+    document.documentElement.classList.add("lock");
+    $("#pdClose").focus({ preventScroll: true });
+    revealNext();
+  }
+
+  function revealNext() {
+    const s = podium, run = s.run, g = s.groups[s.idx], first = g[0].rank === 1, ms = PD_ROLL[g[0].rank];
+    const live = () => run === s.run, still = reducedMotion();
+    const title = $("#pdTitle"), btn = $("#pdNext");
+    title.textContent = first ? "대망의 1위는…" : g[0].rank + "위는…";
+    title.classList.toggle("last", first);
+    $("#podium").classList.toggle("gold", first);
+    btn.classList.add("wait");
+    const card = el("div", { class: "pd-card" }, el("div", { class: "pd-q", "aria-hidden": "true", text: "?" }));
+    $("#pdBody").replaceChildren(card);
+    sfx.unlock();
+    sfx.roll(ms);
+
+    // 북소리와 함께 점점 크게 떨립니다.
+    const t0 = performance.now();
+    let landed = false;
+    const shake = (now) => {
+      if (!live() || landed) return;
+      const p = (now - t0) / ms, a = p >= 1 ? 0 : 1 + 8 * p * p, r = () => (Math.random() - 0.5) * 2 * a;
+      card.style.transform = "translate(" + r() + "px," + r() + "px) rotate(" + r() * 0.15 + "deg)";
+      requestAnimationFrame(shake);
+    };
+    if (!still) requestAnimationFrame(shake);
+
+    // 1위는 북이 멎고 잠깐 조용한 뒤에 공개합니다.
+    setTimeout(() => {
+      if (!live()) return;
+      landed = true;
+      s.idx++;
+      s.done = s.idx >= s.groups.length;
+      title.textContent = pdRank(g);
+      card.style.transform = "";
+      card.className = "pd-card hit" + (g.length > 1 ? " many" : "");
+      card.replaceChildren(...g.map((t) => el("div", null, el("div", { class: "pd-name", text: pdName(t) }), el("div", { class: "pd-pts", text: fmt(t.final) + "점" }))));
+      sfx.boom();
+      if (first) setTimeout(() => { if (live()) sfx.win(true); }, 250);
+      if (first && !still) confetti.burst(true, $("#pdConfetti"), card);
+      setTimeout(() => {
+        if (!live()) return;
+        if (s.done) showSteps();
+        btn.textContent = s.done ? "점수표 보기" : pdNextText();
+        btn.classList.remove("wait"); btn.focus({ preventScroll: true });
+      }, s.done ? 3500 : 800);
+    }, ms + (first ? PD_HUSH : 0));
+  }
+  function pdNextText() { return podium.groups[podium.idx][0].rank + "위 발표"; }
+
+  // 끝나면 시상대: 왼쪽부터 2위, 1위, 3위
+  function showSteps() {
+    const by = (r) => podium.groups.find((g) => g[0].rank === r);
+    $("#pdTitle").textContent = "축하합니다!";
+    $("#pdBody").replaceChildren(el("div", { class: "pd-steps" }, [2, 1, 3].map(by).filter(Boolean).map((g) =>
+      el("div", { class: "pd-step r" + g[0].rank },
+        g.map((t) => el("div", null, el("b", { text: pdName(t) }), el("small", { text: fmt(t.final) + "점" }))),
+        el("div", { class: "pd-block", text: pdRank(g) })))));
+  }
+
+  // 1위까지 공개한 뒤에 닫으면 점수표를 열고, 중간에 닫으면 계속 가려 둡니다.
+  function closePodium() {
+    if ($("#podium").hidden) return;
+    podium.run++;
+    sfx.hush();
+    confetti.stop();
+    $("#podium").hidden = true;
+    $("#podium").classList.remove("gold");
+    document.documentElement.classList.remove("lock");
+    if (podium.done) state.scoreOpen = true;
+    renderScore();
+    window.scrollTo(0, 0);
+  }
+  $("#pdNext").addEventListener("click", () => {
+    if ($("#pdNext").classList.contains("wait")) return;
+    if (podium.done) closePodium(); else revealNext();
+  });
+  $("#pdClose").addEventListener("click", closePodium);
+  $("#pdSound").addEventListener("click", () => { sfx.toggle(); syncSoundBtn(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closePodium(); });
 
   $("#drawCopy").addEventListener("click", () => {
     const text = monthOf(drawnFor || state.ym) + " 응모권 추첨 결과\n" +
@@ -2988,12 +3179,12 @@ html.lock, html.lock body { overflow: hidden; }
 
   // ---------- 탐색 ----------
   for (const b of document.querySelectorAll(".tabbar button")) {
-    b.addEventListener("click", () => { state.tab = b.dataset.tab; savePref("tab", state.tab); renderAll(); window.scrollTo(0, 0); });
+    b.addEventListener("click", () => { state.tab = b.dataset.tab; state.scoreOpen = false; savePref("tab", state.tab); renderAll(); window.scrollTo(0, 0); });
   }
   function goMonth(k, pickDay) {
     state.ym = shiftYm(state.ym, k);
     state.day = pickDay ? pickDay(state.ym) : defaultDay(state.ym);
-    state.att = {}; state.loaded = false;
+    state.att = {}; state.loaded = false; state.scoreOpen = false;
     renderAll();
     load();
   }
