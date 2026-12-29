@@ -2420,15 +2420,18 @@ html.lock, html.lock body { overflow: hidden; }
       o.connect(g); g.connect(ac.destination);
       o.start(at); o.stop(at + dur + 0.05);
     }
-    // 북 한 번: 음이 뚝 떨어지는 낮은 소리 + 채가 닿는 짧은 잡음. 폰 스피커에서도 들리게 너무 낮지 않게.
+    // 북 한 번: 음이 뚝 떨어지는 낮은 소리 + 채가 닿는 둔한 잡음.
     function hit(out, at, vol, from, to, dur) {
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.type = "triangle"; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + dur * 0.7);
-      g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      o.connect(g); g.connect(out); o.start(at); o.stop(at + dur + 0.02);
+      // [음높이 배수, 크기, 길이]: 낮은 울림 + 폰 스피커에서도 들리는 북 몸통 소리
+      for (const [k, v, l] of [[1, 0.8, 1], [2.3, 0.75, 0.75]]) {
+        const o = ac.createOscillator(), g = ac.createGain(), end = at + dur * l;
+        o.type = "triangle"; o.frequency.setValueAtTime(from * k, at); o.frequency.exponentialRampToValueAtTime(to * k, at + dur * 0.7);
+        g.gain.setValueAtTime(vol * v, at); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        o.connect(g); g.connect(out); o.start(at); o.stop(end + 0.02);
+      }
       const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
-      n.buffer = drum.noise; f.type = "lowpass"; f.frequency.value = 1100;
-      ng.gain.setValueAtTime(vol * 0.5, at); ng.gain.exponentialRampToValueAtTime(0.0001, at + Math.min(0.12, dur * 0.5));
+      n.buffer = drum.noise; f.type = "lowpass"; f.frequency.value = 600;
+      ng.gain.setValueAtTime(vol * 0.6, at); ng.gain.exponentialRampToValueAtTime(0.0001, at + Math.min(0.12, dur * 0.5));
       n.connect(f); f.connect(ng); ng.connect(out); n.start(at); n.stop(at + 0.15);
     }
     function drumReady() {
@@ -2437,7 +2440,11 @@ html.lock, html.lock body { overflow: hidden; }
         const noise = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.2), ac.sampleRate), d = noise.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         const comp = ac.createDynamicsCompressor(); comp.connect(ac.destination); // 겹쳐도 찢어지지 않게
-        drum = { noise, comp, bus: null };
+        // 살짝 눌러 배음을 더합니다. 낮은 음을 잘 못 내는 폰 스피커에서도 묵직하게 들립니다.
+        const warm = ac.createWaveShaper(), curve = new Float32Array(1025);
+        for (let i = 0; i < 1025; i++) curve[i] = (Math.tanh((i / 512 - 1) * 5 + 0.6) - Math.tanh(0.6)) * 0.75;
+        warm.curve = curve; warm.connect(comp);
+        drum = { noise, out: warm, bus: null };
       }
       return true;
     }
@@ -2451,18 +2458,18 @@ html.lock, html.lock body { overflow: hidden; }
       roll(ms) {
         if (!drumReady()) return;
         hush();
-        drum.bus = ac.createGain(); drum.bus.connect(drum.comp);
+        drum.bus = ac.createGain(); drum.bus.connect(drum.out);
         const t0 = ac.currentTime + 0.03;
         for (let t = 0, i = 0; t < ms / 1000 - 0.03; i++) {
           const p = t / (ms / 1000), hi = i % 2 === 0;
-          hit(drum.bus, t0 + t, (0.18 + 0.6 * p * p) * (i % 4 === 0 ? 1.25 : hi ? 1 : 0.8), hi ? 210 : 165, hi ? 95 : 80, 0.13);
-          t += 0.1 - 0.045 * p;
+          hit(drum.bus, t0 + t, (0.18 + 0.6 * p * p) * (i % 4 === 0 ? 1.25 : hi ? 1 : 0.8), hi ? 160 : 128, hi ? 72 : 60, 0.24);
+          t += 0.12 - 0.05 * p;
         }
       },
       hush,
       boom() {
         hush();
-        if (drumReady()) hit(drum.comp, ac.currentTime + 0.01, 1, 190, 48, 0.9);
+        if (drumReady()) hit(drum.out, ac.currentTime + 0.01, 1, 150, 36, 1.5);
       },
       win(big) {
         if (!ready()) return;
