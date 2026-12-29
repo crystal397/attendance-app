@@ -14,6 +14,10 @@
  *   teamAlias   { 팀: 별칭 }
  *   fruits      [{id, leaderId, name, leader, bd, counts: { 'yyyy-MM': 횟수 }}]
  *   exceptions  [{id, name}]   명단에 없지만 🍇관리 회원으로 고를 수 있는 사람
+ *   records     월별 기록(엑셀로 받는 월 합계)
+ *               {items: [항목 이름], min: 순위에 넣을 최소 개월 수,
+ *                people: [{id, name, key(동명이인 구분 번호), memberId(명단 사람 | ''), ex: 순위에서 뺌}],
+ *                months: { 'yyyy-MM': [[사람ID, 값, 값, …]] }}   줄 순서 = 엑셀 순서, 값 순서 = items 순서
  *   meta        {lastBackup, created}
  *
  * 백업 파일은 예전 구글 시트와 같은 탭 구성의 엑셀입니다(dbToSheets / sheetsToDb).
@@ -135,7 +139,7 @@
       v: 1, members: [], att: {},
       settings: { aMember: DEFAULT_POINTS.aMember, aLeader: DEFAULT_POINTS.aLeader, b: DEFAULT_POINTS.b, startDate: "",
         perfectMul: DEFAULT_DRAW.perfectMul, excludeMonths: DEFAULT_DRAW.excludeMonths },
-      holidays: [], draws: [], teamAlias: {}, fruits: [], exceptions: [],
+      holidays: [], draws: [], teamAlias: {}, fruits: [], exceptions: [], records: emptyRecords(),
       meta: { lastBackup: "", created: stamp(new Date()) },
     };
   }
@@ -147,6 +151,7 @@
     out.meta = Object.assign(emptyDb().meta, (d && d.meta) || {});
     for (const k of ["members", "holidays", "draws", "fruits", "exceptions"]) if (!Array.isArray(out[k])) out[k] = [];
     for (const k of ["att", "teamAlias"]) if (!out[k] || typeof out[k] !== "object") out[k] = {};
+    out.records = Object.assign(emptyRecords(), (d && d.records) || {});
     for (const m of out.members) if (m.pos) m.pos = posKey(m.pos) || "";
     return out;
   }
@@ -190,6 +195,205 @@
       f.leaderId = m ? m.id : "";
       if (m) f.leader = m.name;
     }
+  }
+
+  // ---------------------------------------------------------------- 월별 기록
+
+  function emptyRecords() { return { items: [], min: 3, people: [], months: {} }; }
+  const RECORD_SHEET = "월별기록", RECORD_PEOPLE_SHEET = "월별기록사람", RECORD_MIN = "기록최소개월";
+  const cleanMin = (v) => { const n = Math.floor(numOr(v, 3)); return n >= 1 ? Math.min(12, n) : 3; };
+  const recKey = (name, key) => name + "\u0000" + key;
+  const validYm = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym));
+
+  /**
+   * 월별 기록 엑셀 {시트 이름: 2차원 배열} → {months: [{ym, sheet, items, rows: [{name, key, values}]}], exclude, unread, dups}
+   * - 머리줄에 ‘이름’이 있는 시트만 봅니다. 공개 코드에 엑셀의 칸 이름을 적지 않으려고 나머지는 모양으로 찾습니다.
+   *   항목 = 이름 오른쪽에서, 맨 오른쪽 칸부터 숫자로 채워진 칸이 이어지는 데까지.
+   *   구분 번호(동명이인용) = 항목이 아닌 칸 가운데 값에 *로 가린 번호가 가장 많은 칸(없으면 빈 값).
+   * - 달은 시트 이름·제목·파일 이름에서 찾습니다. 달이 있는 시트가 하나라도 있으면 없는 시트(순위표 등)는 건너뜁니다.
+   *   하나도 없으면 ym을 ''로 돌려주고, 화면에서 고르게 합니다.
+   * - ‘순위제외’ 칸이 있는 시트에서는 O 표시한 사람만 읽습니다.
+   */
+  function parseRecordSheets(sheets, fileName) {
+    if (sheets["명단"]) throw new Error("이 앱의 백업 파일이에요. ‘설정 · 백업’의 되살리기에서 골라주세요.");
+    const months = [], exclude = [], unread = [], dups = [];
+    const fileYear = (/(20\d{2})/.exec(String(fileName || "")) || [])[1] || "";
+    for (const sheet of Object.keys(sheets)) {
+      const rows = sheets[sheet] || [];
+      const h = rows.slice(0, 10).findIndex((r) => r.some((c) => str(c) === "이름"));
+      if (h < 0) continue;
+      const head = rows[h].map((c) => str(c).replace(/\s+/g, " "));
+      const cName = head.indexOf("이름"), cEx = head.indexOf("순위제외");
+      const body = rows.slice(h + 1).filter((r) => str(r[cName]));
+      const masked = head.map((_, c) => (c === cName ? 0 : body.filter((r) => /\d.*\*/.test(str(r[c]))).length));
+      const cKey = Math.max(0, ...masked) ? masked.indexOf(Math.max(...masked)) : -1;
+      const keyOf = (r) => (cKey < 0 ? "" : str(r[cKey]));
+      if (cEx >= 0) {
+        rows.slice(h + 1).forEach((r) => { if (str(r[cName]) && str(r[cEx])) exclude.push({ name: str(r[cName]), key: keyOf(r) }); });
+        continue;
+      }
+      const numeric = (c) => {
+        const v = body.map((r) => str(r[c]).replace(/,/g, "")).filter((x) => x && x !== "-");
+        return !!head[c] && !/^\d{1,2}\/\d{1,2}/.test(head[c]) && v.length > 0 && v.filter((x) => isFinite(Number(x))).length >= v.length * 0.8;
+      };
+      let to = head.length;
+      while (to > 0 && !head[to - 1]) to--;
+      let from = to;
+      while (from - 1 > cName && numeric(from - 1)) from--;
+      const cols = [];
+      head.forEach((t, c) => { if (c >= from && t && !cols.some((x) => x.t === t)) cols.push({ t, c }); });
+      if (!cols.length) continue;
+      const title = rows.slice(0, h).map((r) => r.map(str).join(" ")).join(" ");
+      const full = /(20\d{2})\s*[년.\-/_ ]\s*(\d{1,2})(?!\d)/;
+      const a = full.exec(sheet) || full.exec(title);
+      const mo = /(\d{1,2})\s*월/.exec(sheet);
+      let ym = a ? a[1] + "-" + pad(Number(a[2])) : mo && fileYear ? fileYear + "-" + pad(Number(mo[1])) : "";
+      if (!validYm(ym)) ym = "";
+      const seen = new Map(), out = [];
+      rows.slice(h + 1).forEach((r) => {
+        const name = str(r[cName]), key = keyOf(r);
+        if (!name || /^(합계|총계|소계|계|평균)$/.test(name) || r.slice(0, from).some((c) => /^(합계|총계|소계)$/.test(str(c)))) return;
+        const values = cols.map(({ t, c }) => {
+          const raw = str(r[c]).replace(/,/g, "");
+          if (raw === "" || raw === "-") return 0;
+          const n = Number(raw);
+          if (isFinite(n) && n >= 0) return n;
+          unread.push((ym ? Number(ym.slice(5)) + "월 " : "") + name + " " + t + " ‘" + str(r[c]) + "’");
+          return 0;
+        });
+        const k = recKey(name, key);
+        if (seen.has(k)) {
+          if (seen.get(k) !== JSON.stringify(values)) dups.push((ym ? Number(ym.slice(5)) + "월 " : "") + name);
+          return;
+        }
+        seen.set(k, JSON.stringify(values));
+        out.push({ name, key, values });
+      });
+      if (out.length) months.push({ ym, sheet, items: cols.map((x) => x.t), rows: out });
+    }
+    if (!months.length) throw new Error("기록을 찾지 못했어요. 머리줄에 ‘이름’이 있고, 오른쪽 끝에 숫자 항목이 있어야 해요.");
+    const dated = months.filter((m) => m.ym);
+    const use = dated.length ? dated : months;
+    if (!dated.length && use.length > 1) throw new Error("몇 월 기록인지 알 수 없어요. 시트 이름을 ‘2026년 12월’처럼 바꿔주세요.");
+    const names = new Set();
+    for (const m of dated) {
+      if (names.has(m.ym)) throw new Error(m.ym + " 시트가 두 개 있어요. 하나만 남겨주세요.");
+      names.add(m.ym);
+    }
+    use.sort((x, y) => (x.ym < y.ym ? -1 : 1));
+    return { months: use, exclude, unread, dups };
+  }
+
+  /**
+   * 읽은 기록을 db에 덧붙입니다. 파일에 있는 달만 통째로 바꾸고 나머지 달은 그대로 둡니다.
+   * 사람은 가장 최근 달 명단 기준입니다: 그 달에 있거나 이미 저장된 사람만 넣고, 나머지(중간에 빠진 사람)는 뺍니다.
+   */
+  function applyRecords(db, parsed) {
+    const rec = db.records;
+    const list = parsed.months;
+    if (!list.length || list.some((m) => !validYm(m.ym))) throw new Error("몇 월 기록인지 골라주세요.");
+    const oldMonths = Object.keys(rec.months).sort();
+    const newest = list.reduce((a, b) => (a.ym > b.ym ? a : b));
+    const byKey = new Map(rec.people.map((p) => [recKey(p.name, p.key), p]));
+    const before = rec.people.slice();
+    const added = [], changedKey = [];
+    if (!oldMonths.length || newest.ym >= oldMonths[oldMonths.length - 1]) {
+      for (const r of newest.rows) {
+        const k = recKey(r.name, r.key);
+        if (byKey.has(k)) continue;
+        const same = before.filter((p) => p.name === r.name);
+        if (same.length) changedKey.push(r.name + " " + same.map((p) => p.key || "번호 없음").join("·") + " → " + (r.key || "번호 없음"));
+        else added.push(r.name);
+        const p = { id: newId("r"), name: r.name, key: r.key, memberId: "", ex: false };
+        rec.people.push(p); byKey.set(k, p);
+      }
+    }
+    const width = () => rec.items.length;
+    const skipped = new Set(), months = [];
+    const lostItems = rec.items.filter((t) => !list.every((m) => m.items.includes(t)));
+    for (const m of list) {
+      const at = m.items.map((t) => { let i = rec.items.indexOf(t); if (i < 0) { rec.items.push(t); i = width() - 1; } return i; });
+      const rows = [];
+      for (const r of m.rows) {
+        const p = byKey.get(recKey(r.name, r.key));
+        if (!p) { skipped.add(recKey(r.name, r.key)); continue; }
+        const vals = new Array(width()).fill(0);
+        r.values.forEach((v, i) => { vals[at[i]] = v; });
+        rows.push([p.id, ...vals]);
+      }
+      if (!rows.length) throw new Error(m.ym + " 기록에 저장된 사람과 맞는 사람이 없어요.");
+      months.push({ ym: m.ym, people: rows.length, replaced: !!rec.months[m.ym] });
+      rec.months[m.ym] = rows;
+    }
+    for (const ym of Object.keys(rec.months)) for (const r of rec.months[ym]) while (r.length < width() + 1) r.push(0);
+    const excluded = [];
+    for (const x of parsed.exclude) {
+      const p = byKey.get(recKey(x.name, x.key));
+      if (p) { p.ex = true; excluded.push(p.name); }
+    }
+    // 바로 앞 달에는 있었는데 새 달에 없는 사람(캡처에서 빠뜨렸는지 확인용)
+    const all = Object.keys(rec.months).sort(), prev = all[all.indexOf(newest.ym) - 1];
+    const here = new Set(rec.months[newest.ym].map((r) => r[0]));
+    const missing = prev ? rec.months[prev].filter((r) => !here.has(r[0])).map((r) => rec.people.find((p) => p.id === r[0]).name) : [];
+    pruneRecords(db); relinkRecords(db);
+    return { months, items: rec.items.slice(), added: before.length ? added : [], changedKey, missing, skipped: skipped.size, excluded,
+      lostItems, unread: parsed.unread, dups: parsed.dups, unlinked: unlinkedRecords(db).length };
+  }
+  /** 어느 달에도 없는 사람은 지웁니다. */
+  function pruneRecords(db) {
+    const used = new Set(Object.values(db.records.months).flatMap((rows) => rows.map((r) => r[0])));
+    db.records.people = db.records.people.filter((p) => used.has(p.id));
+    if (!used.size) db.records.items = [];
+  }
+  /** 기록의 사람을 명단과 잇습니다. 이름이 한 사람씩만 남을 때만 잇고, 동명이인은 직접 고르게 둡니다. */
+  function relinkRecords(db) {
+    const ids = new Set(db.members.map((m) => m.id)), people = db.records.people;
+    const taken = new Set();
+    for (const p of people) {
+      if (p.memberId && (!ids.has(p.memberId) || taken.has(p.memberId))) p.memberId = "";
+      if (p.memberId) taken.add(p.memberId);
+    }
+    for (const p of people) {
+      if (p.memberId) continue;
+      const sameM = db.members.filter((m) => m.name === p.name), sameP = people.filter((x) => x.name === p.name);
+      const freeM = sameM.filter((m) => !taken.has(m.id)), freeP = sameP.filter((x) => !x.memberId);
+      if (freeM.length === 1 && freeP.length === 1 && sameM.length === sameP.length) { p.memberId = freeM[0].id; taken.add(p.memberId); }
+    }
+  }
+  /** 가장 최근 달 사람 가운데 명단과 이어지지 않은 사람 */
+  function unlinkedRecords(db) {
+    const yms = Object.keys(db.records.months).sort();
+    if (!yms.length) return [];
+    const last = new Set(db.records.months[yms[yms.length - 1]].map((r) => r[0]));
+    return db.records.people.filter((p) => last.has(p.id) && !p.memberId);
+  }
+
+  /**
+   * 한 해의 종합 순위. 그 해 마지막 달 명단 기준.
+   * 항목별 월평균(합계 ÷ 있던 개월 수) 등수를 모두 더한 순위합이 낮은 순. 항목 등수는 동점이면 공동.
+   * 순위합이 같으면 마지막 달 엑셀에서 앞에 있는 사람이 위입니다.
+   * 저장된 달이 최소 개월 수보다 적은 연초에는 저장된 달 수를 최소로 씁니다.
+   */
+  function rankRecords(rec, year) {
+    const yms = Object.keys(rec.months).filter((ym) => ym.startsWith(year + "-")).sort();
+    if (!yms.length) return { yms, min: rec.min, list: [] };
+    const min = Math.min(rec.min, yms.length), n = rec.items.length;
+    const byId = new Map(rec.people.map((p) => [p.id, p]));
+    const maps = yms.map((ym) => new Map(rec.months[ym].map((r) => [r[0], r])));
+    const list = rec.months[yms[yms.length - 1]].map((row, order) => {
+      const p = byId.get(row[0]);
+      const rows = maps.map((m) => m.get(row[0]) || null), count = rows.filter(Boolean).length;
+      const sums = rec.items.map((_, i) => rows.reduce((a, r) => a + (r ? r[i + 1] : 0), 0));
+      const avgs = sums.map((x) => Math.round(x / count * 1e6) / 1e6);
+      return { p, order, count, rows: rows.map((r) => r && r.slice(1)), sums, avgs, ok: !p.ex && count >= min, ranks: null, total: null, rank: null };
+    });
+    const ok = list.filter((x) => x.ok);
+    for (const x of ok) {
+      x.ranks = Array.from({ length: n }, (_, i) => 1 + ok.filter((y) => y.avgs[i] > x.avgs[i]).length);
+      x.total = x.ranks.reduce((a, b) => a + b, 0);
+    }
+    ok.sort((a, b) => a.total - b.total || a.order - b.order).forEach((x, i) => { x.rank = i + 1; });
+    return { yms, min, list: ok.concat(list.filter((x) => !x.ok)) };
   }
 
   // ---------------------------------------------------------------- 읽기 도우미
@@ -241,6 +445,13 @@
     sheets.push(["🍇관리", [FRUIT_HEADER.concat(months)].concat(db.fruits.map((f) =>
       [f.id, f.leaderId, f.name, f.leader, f.bd].concat(months.map((ym) => (f.counts[ym] == null ? "" : f.counts[ym])))))]);
     sheets.push(["예외회원", [["ID", "이름"]].concat(db.exceptions.map((x) => [x.id, x.name]))]);
+    const rec0 = db.records, pById = new Map(rec0.people.map((p) => [p.id, p]));
+    if (rec0.people.length) {
+      sheets[1][1].push([RECORD_MIN, String(rec0.min), "월별 기록 순위에 넣을 최소 개월 수"]);
+      sheets.push([RECORD_PEOPLE_SHEET, [["이름", "번호", "명단ID", "순위제외"]].concat(rec0.people.map((p) => [p.name, p.key, p.memberId, p.ex ? "O" : ""]))]);
+      sheets.push([RECORD_SHEET, [["월", "이름", "번호"].concat(rec0.items)].concat(Object.keys(rec0.months).sort().flatMap((ym) =>
+        rec0.months[ym].map((r) => { const p = pById.get(r[0]); return [ym, p.name, p.key].concat(r.slice(1)); })))]);
+    }
     for (const ym of Object.keys(db.att).sort()) {
       const rec = db.att[ym] || {};
       const days = [];
@@ -335,7 +546,7 @@
         db.fruits.push({ id: str(v[0]) || newId("f"), leaderId: str(v[1]), name, leader, bd: dateKey(v[4]), counts });
       });
     }
-    relinkFruits(db);
+    relinkFruits(db); relinkRecords(db);
 
     const byId = new Map(db.members.map((m) => [m.id, m]));
     const byKey = new Map(db.members.map((m) => [m.team + "\u0000" + m.name, m]));
@@ -362,7 +573,33 @@
       if (Object.keys(rec).length) db.att[ym] = rec;
     });
 
+    const rs = get(RECORD_SHEET);
+    if (rs && rs.length > 1) {
+      const rec = db.records, people = new Map();
+      rec.min = cleanMin(st[RECORD_MIN]);
+      rec.items = (rs[0] || []).slice(3).map(str).filter(Boolean);
+      const person = (name, key) => {
+        const k = recKey(name, key);
+        if (!people.has(k)) { const p = { id: newId("r"), name, key, memberId: "", ex: false }; people.set(k, p); rec.people.push(p); }
+        return people.get(k);
+      };
+      rowsOf(RECORD_PEOPLE_SHEET).forEach((v) => {
+        if (!str(v[0])) return;
+        const p = person(str(v[0]), str(v[1]));
+        p.memberId = str(v[2]); p.ex = !!str(v[3]);
+      });
+      rs.slice(1).forEach((v) => {
+        const ym = monthKey(v[0]), name = str(v[1]);
+        if (!validYm(ym) || !name) return;
+        const p = person(name, str(v[2])), rows = rec.months[ym] = rec.months[ym] || [];
+        if (!rows.some((r) => r[0] === p.id)) rows.push([p.id].concat(rec.items.map((_, i) => { const n = numOr(v[3 + i], 0); return n >= 0 ? n : 0; })));
+      });
+      pruneRecords(db);
+    }
+    relinkRecords(db);
+
     const summary = {
+      recordMonths: Object.keys(db.records.months).sort(),
       members: db.members.length, teams: new Set(db.members.map((m) => m.team)).size,
       months: Object.keys(db.att).sort(), checks, draws: db.draws.length,
       fruits: db.fruits.length, exceptions: db.exceptions.length, holidays: db.holidays.length,
@@ -405,6 +642,11 @@
       if (!m) throw new Error("명단에 없는 사람이에요. 새로고침해 주세요.");
       return m;
     }
+    function findRecordPerson(id) {
+      const p = db.records.people.find((x) => x.id === id);
+      if (!p) throw new Error("그 사람의 기록을 찾지 못했어요. 새로고침해 주세요.");
+      return p;
+    }
     function findFruit(id) {
       const f = db.fruits.find((x) => x.id === id);
       if (!f) throw new Error("그 줄을 찾지 못했어요. 새로고침해 주세요.");
@@ -429,6 +671,7 @@
           teamAlias: db.teamAlias,
           fruits: fruitView(db),
           fruitExceptions: db.exceptions.map((x) => ({ id: x.id, name: x.name })),
+          records: db.records,
           lastBackup: db.meta.lastBackup || "",
         }));
       },
@@ -463,12 +706,12 @@
             const cur = db.members.find((x) => x.id === m.id);
             if (!cur) throw new Error("명단에서 그 사람을 찾지 못했어요. 새로고침해 주세요.");
             Object.assign(cur, body);
-            relinkFruits(db);
+            relinkFruits(db); relinkRecords(db);
             return cur.id;
           }
           const id = newId("m");
           db.members.push(Object.assign({ id }, body, { order: Date.now() }));
-          relinkFruits(db);
+          relinkFruits(db); relinkRecords(db);
           return id;
         });
       },
@@ -484,7 +727,7 @@
             delete db.att[ym][id];
             if (!Object.keys(db.att[ym]).length) delete db.att[ym];
           }
-          relinkFruits(db);
+          relinkFruits(db); relinkRecords(db);
           return { ok: true, fruits: before - db.fruits.length };
         });
       },
@@ -496,7 +739,7 @@
         return mutate(() => {
           const base = Date.now();
           rows.forEach((b, i) => db.members.push(Object.assign({ id: newId("m") }, b, { order: base + i })));
-          relinkFruits(db);
+          relinkFruits(db); relinkRecords(db);
           return rows.length;
         });
       },
@@ -643,7 +886,7 @@
           if (db.exceptions.some((x) => x.name === n)) throw new Error("이미 예외에 있는 이름이에요.");
           const id = newId("x");
           db.exceptions.push({ id, name: n });
-          relinkFruits(db);
+          relinkFruits(db); relinkRecords(db);
           return { id, linked: db.fruits.filter((f) => f.leaderId === id).length };
         });
       },
@@ -693,8 +936,35 @@
             if (Object.keys(rec).length) month[m.id] = rec; else delete month[m.id];
           });
           if (!Object.keys(month).length) delete db.att[ym];
-          relinkFruits(db);
+          relinkFruits(db); relinkRecords(db);
           return { added, count: people.length };
+        });
+      },
+
+      // ---------------- 월별 기록
+
+      /** 덧붙이면 어떻게 되는지 미리 봅니다. 저장소는 그대로입니다. */
+      previewRecords(parsed) { return read(() => applyRecords(clone(db), parsed)); },
+      importRecords(parsed) { return mutate(() => applyRecords(db, parsed)); },
+      deleteRecordMonth(ym) {
+        return mutate(() => { delete db.records.months[ym]; pruneRecords(db); return true; });
+      },
+      setRecordMin(v) {
+        if (!/^([1-9]|1[0-2])$/.test(str(v))) return Promise.reject(new Error("최소 개월 수는 1~12로 적어주세요."));
+        return mutate(() => { db.records.min = Number(v); return db.records.min; });
+      },
+      setRecordExcluded(id, on) {
+        return mutate(() => { findRecordPerson(id).ex = !!on; return true; });
+      },
+      /** 기록의 사람을 명단의 사람과 잇습니다. */
+      linkRecord(id, memberId) {
+        return mutate(() => {
+          const p = findRecordPerson(id);
+          findMember(memberId);
+          if (db.records.people.some((x) => x !== p && x.memberId === memberId)) throw new Error("이미 다른 기록과 이어진 사람이에요.");
+          p.memberId = memberId;
+          relinkRecords(db);
+          return true;
         });
       },
 
@@ -765,7 +1035,7 @@
     return { load: () => clone(saved), save: (db) => { saved = clone(db); }, peek: () => clone(saved) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey };
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;

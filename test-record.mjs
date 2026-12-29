@@ -1,0 +1,87 @@
+// 월별 기록 시험: node test-record.mjs  (이름과 숫자는 모두 지어낸 것)
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+const require = createRequire(import.meta.url);
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, parseRecordSheets, rankRecords } = require("./local/store.js");
+let passed = 0;
+async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
+const HEAD = ["No.", "번호", "이름", "시작", "끝", "가", "나"];
+const sheet = (title, ...rows) => [[title], ["설명"], HEAD, ...rows.map(([name, key, a, b], i) => [i + 1, key + "0-**", name, "2026-…", "", a, b]), ["합계", "", "", "", "", 99, 99]];
+const fresh = () => { const ad = memoryAdapter(); return { ad, s: createStore(ad) }; };
+const recs = async (s) => (await s.getState("2026-12")).records;
+
+await test("달·항목·합계 줄·순위제외·순위표 시트", () => {
+  const p = parseRecordSheets({
+    "순위표": [["12월 명단 기준"], ["순위", "이름", "번호", "합"], [1, "갑", "A1", 3]],
+    "사람": [["이름", "번호", "순위제외"], ["을", "B10-**", "O"], ["갑", "A10-**", ""]],
+    "2월": sheet("2026년 2월 현황", ["갑", "A1", "1,000", 2]), "1월": sheet("2026년 1월 현황", ["갑", "A1", 1, "?"], ...["가1", "가2", "가3", "가4", "가5"].map((n, i) => [n, "K" + i, i, i])) }, "x.xlsx");
+  assert.deepEqual(p.months.map((m) => [m.ym, m.items, m.rows.length]), [["2026-01", ["가", "나"], 6], ["2026-02", ["가", "나"], 1]]);
+  assert.deepEqual(p.months[1].rows[0].values, [1000, 2]);
+  assert.deepEqual(p.exclude, [{ name: "을", key: "B10-**" }]);
+  assert.equal(p.unread.length, 1);
+});
+await test("달을 모르면 빈 값, 파일 이름의 연도도 사용, 백업 파일은 거절", () => {
+  assert.equal(parseRecordSheets({ Sheet1: sheet("현황", ["갑", "A1", 1, 2]) }, "x.xlsx").months[0].ym, "");
+  assert.equal(parseRecordSheets({ "3월": sheet("현황", ["갑", "A1", 1, 2]) }, "2027_x.xlsx").months[0].ym, "2027-03");
+  assert.throws(() => parseRecordSheets({ "명단": [["ID"]] }, ""), /백업/);
+  assert.throws(() => parseRecordSheets({ a: [["b"]] }, ""), /찾지 못/);
+});
+await test("한 달씩 덧붙이기: 다른 달은 그대로, 같은 달은 교체, 빠진 사람은 최근 명단 기준", async () => {
+  const { s } = fresh();
+  const imp = (o) => s.importRecords(parseRecordSheets(o, ""));
+  const r1 = await imp({ "1월": sheet("2026년 1월", ["갑", "A1", 1, 1], ["떠남", "Z", 1, 1]), "2월": sheet("2026년 2월", ["갑", "A1", 3, 1], ["을", "B1", 5, 0]) });
+  assert.equal(r1.skipped, 1);
+  const before = await recs(s);
+  const parsed = parseRecordSheets({ "3월": sheet("2026년 3월", ["갑", "A9", 2, 2], ["병", "C1", 1, 1]) }, "");
+  const pv = await s.previewRecords(parsed);
+  assert.deepEqual(await recs(s), before);
+  assert.deepEqual([pv.added, pv.changedKey.length, pv.missing.sort()], [["병"], 1, ["갑", "을"]]);
+  await s.importRecords(parsed);
+  const after = await recs(s);
+  assert.deepEqual(after.months["2026-01"], before.months["2026-01"]);
+  assert.deepEqual(Object.keys(after.months).length, 3);
+  const r = await imp({ "3월": sheet("2026년 3월", ["갑", "A1", 7, 2]) });
+  assert.equal(r.months[0].replaced, true);
+  const fixed = await recs(s);
+  assert.equal(fixed.months["2026-03"].length, 1);
+  assert.equal(fixed.people.length, 2);
+  await s.deleteRecordMonth("2026-03");
+  assert.deepEqual((await recs(s)).months, before.months);
+});
+await test("순위: 순위합·공동 등수·제외·최소 개월(연초에는 저장된 달 수까지)", async () => {
+  const { s } = fresh();
+  await s.importRecords(parseRecordSheets({ "1월": sheet("2026년 1월", ["갑", "1", 4, 1], ["을", "2", 2, 5], ["병", "3", 9, 9], ["정", "4", 2, 1]) }, ""));
+  let rec = await recs(s);
+  let r = rankRecords(rec, "2026");
+  assert.equal(r.min, 1);
+  assert.deepEqual(r.list.map((x) => [x.p.name, x.total]), [["병", 2], ["을", 5], ["갑", 5], ["정", 6]].sort((a, b) => a[1] - b[1] || ["갑", "을"].indexOf(a[0]) - ["갑", "을"].indexOf(b[0])));
+  await s.setRecordExcluded(rec.people.find((p) => p.name === "병").id, true);
+  r = rankRecords(await recs(s), "2026");
+  assert.deepEqual(r.list.map((x) => [x.p.name, x.rank]), [["갑", 1], ["을", 2], ["정", 3], ["병", null]]);
+});
+await test("명단 잇기: 이름이 하나면 자동, 동명이인은 직접, 하나를 고르면 나머지도", async () => {
+  const { s } = fresh();
+  await s.bulkAdd([{ team: "1팀", name: "갑" }, { team: "1팀", name: "을" }, { team: "2팀", name: "을" }]);
+  const r = await s.importRecords(parseRecordSheets({ "1월": sheet("2026년 1월", ["갑", "1", 1, 1], ["을", "2", 1, 1], ["을", "3", 1, 1]) }, ""));
+  assert.equal(r.unlinked, 2);
+  const st = await s.getState("2026-12"), p = st.records.people.find((x) => x.key === "20-**"), m = st.members.find((x) => x.name === "을" && x.team === "2팀");
+  await s.linkRecord(p.id, m.id);
+  const st2 = await s.getState("2026-12");
+  assert.equal(st2.records.people.every((x) => x.memberId), true);
+  await s.deleteMember(m.id);
+  assert.equal((await recs(s)).people.find((x) => x.key === "20-**").memberId, "");
+  assert.equal((await recs(s)).months["2026-01"].length, 3);
+});
+await test("백업 → 되살리기에서 월별 기록이 그대로", async () => {
+  const { ad, s } = fresh();
+  await s.bulkAdd([{ team: "1팀", name: "갑" }]);
+  await s.importRecords(parseRecordSheets({ "1월": sheet("2026년 1월", ["갑", "1", 1.5, 1], ["을", "2", 2, 0]), "2월": sheet("2026년 2월", ["을", "2", 1, 1], ["갑", "1", 0, 0]) }, ""));
+  await s.setRecordMin(2);
+  await s.setRecordExcluded((await recs(s)).people[0].id, true);
+  const db = ad.peek(), back = sheetsToDb(Object.fromEntries(dbToSheets(db)));
+  const flat = (d) => ({ min: d.records.min, items: d.records.items, months: Object.fromEntries(Object.entries(d.records.months).map(([k, v]) => [k, v.map((r) => {
+    const p = d.records.people.find((x) => x.id === r[0]); return [p.name, p.key, p.memberId, p.ex, ...r.slice(1)]; })])) });
+  assert.deepEqual(flat(back.db), flat(db));
+  assert.deepEqual(back.summary.recordMonths, ["2026-01", "2026-02"]);
+});
+console.log("\n" + passed + "개 통과");
