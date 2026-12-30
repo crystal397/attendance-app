@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 const require = createRequire(import.meta.url);
-const { createStore, memoryAdapter, dbToSheets, sheetsToDb, parseRecordSheets, rankRecords } = require("./local/store.js");
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, parseRecordSheets, rankRecords, yearAwards } = require("./local/store.js");
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
 const HEAD = ["No.", "번호", "이름", "시작", "끝", "가", "나"];
@@ -114,6 +114,24 @@ await test("출석부 명단에 없는 사람은 순위·100점 기준에서 빠
   assert.deepEqual((await rank()).list.map((x) => x.p.name), ["병"]);
   // 명단이 비어 있으면 아무도 빼지 않음
   assert.equal(rankRecords(await recs(s), "2026", []).hidden, 0);
+});
+await test("연말 결산: 고른 차례대로 연간 합계 1위, 공동 1위, 0은 없음, 마지막은 종합", async () => {
+  const { ad, s } = fresh();
+  await s.bulkAdd([{ team: "1팀", name: "갑" }, { team: "1팀", name: "을" }, { team: "1팀", name: "병" }]);
+  const H = ["번호", "이름", "가", "나", "다"], sh = (m, ...r) => [["2026년 " + m + "월"], H, ...r];
+  await s.importRecords(parseRecordSheets({ "1월": sh(1, ["1*", "갑", 3, 2, 0], ["2*", "을", 1, 2, 0]), "2월": sh(2, ["1*", "갑", 3, 0, 0], ["2*", "을", 1, 0, 0], ["3*", "병", 5, 1, 0], ["4*", "밖", 99, 99, 9]) }, ""));
+  const run = async () => { const st = await s.getState("2026-12"); return yearAwards(st.records, "2026", st.members).list.map((a) => [a.item, a.value, a.winners.map((x) => x.p.name)]); };
+  await s.setRecordMin(1);
+  assert.deepEqual((await run()).map((a) => a[0]), [null]);
+  await s.setRecordAwards(["나", "가", "나", "없는항목", "다"]);
+  const r = await run();
+  assert.deepEqual(r.slice(0, 3), [["나", 2, ["갑", "을"]], ["가", 6, ["갑"]], ["다", 0, []]]);   // 월평균이면 가는 병(5)이 1위
+  // 종합도 합계로: 갑 가 6/6·나 2/2, 병 가 5/6·나 1/2 (다는 모두 0) → 갑 200/3점
+  assert.deepEqual(r.slice(3), [[null, 66.67, ["갑"]]]);
+  assert.equal(rankRecords((await recs(s)), "2026", (await s.getState("2026-12")).members).list[0].p.name, "병"); // 월평균 순위는 그대로
+  assert.deepEqual(sheetsToDb(Object.fromEntries(dbToSheets(ad.peek()))).db.records.awards, ["나", "가", "다"]);
+  const old = ad.peek(); delete old.records.awards;
+  assert.equal(yearAwards(old.records, "2026", old.members).list.length, 1);
 });
 await test("백업 → 되살리기에서 월별 기록이 그대로", async () => {
   const { ad, s } = fresh();

@@ -205,6 +205,8 @@
   /** 항목 비중: 0~100, 못 읽으면 null */
   const cleanWeight = (v) => { const n = str(v) === "" ? NaN : Number(v); return n >= 0 && n <= 100 ? n : null; };
   const weightsOf = (rec) => rec.items.map((t) => { const w = cleanWeight(rec.weights[t]); return w === null ? 1 : w; });
+  /** 연말 결산에서 발표할 항목(차례대로). 지금 있는 항목만 */
+  const awardsOf = (rec) => (rec.awards || []).filter((t, i, a) => rec.items.includes(t) && a.indexOf(t) === i);
   const recKey = (name, key) => name + "\u0000" + key;
   const validYm = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym));
 
@@ -472,7 +474,7 @@
     if (rec0.people.length) {
       sheets[1][1].push([RECORD_MIN, String(rec0.min), "월별 기록 순위에 넣을 최소 개월 수"]);
       sheets.push([RECORD_PEOPLE_SHEET, [["이름", "번호", "명단ID", "순위제외"]].concat(rec0.people.map((p) => [p.name, p.key, p.memberId, p.ex ? "O" : ""]))]);
-      sheets.push([RECORD_WEIGHT_SHEET, [["항목", "비중"]].concat(rec0.items.map((t, i) => [t, weightsOf(rec0)[i]]))]);
+      sheets.push([RECORD_WEIGHT_SHEET, [["항목", "비중", "결산순서"]].concat(rec0.items.map((t, i) => [t, weightsOf(rec0)[i], awardsOf(rec0).indexOf(t) + 1 || ""]))]);
       sheets.push([RECORD_SHEET, [["월", "이름", "번호"].concat(rec0.items)].concat(Object.keys(rec0.months).sort().flatMap((ym) =>
         rec0.months[ym].map((r) => { const p = pById.get(r[0]); return [ym, p.name, p.key].concat(r.slice(1)); })))]);
     }
@@ -603,6 +605,7 @@
       rec.min = cleanMin(st[RECORD_MIN]);
       rec.items = (rs[0] || []).slice(3).map(str).filter(Boolean);
       rowsOf(RECORD_WEIGHT_SHEET).forEach((v) => { const w = cleanWeight(v[1]); if (rec.items.includes(str(v[0])) && w !== null) rec.weights[str(v[0])] = w; });
+      rec.awards = rowsOf(RECORD_WEIGHT_SHEET).filter((v) => Number(v[2]) > 0).sort((a, b) => a[2] - b[2]).map((v) => str(v[0]));
       const person = (name, key) => {
         const k = recKey(name, key);
         if (!people.has(k)) { const p = { id: newId("r"), name, key, memberId: "", ex: false }; people.set(k, p); rec.people.push(p); }
@@ -989,6 +992,10 @@
           return true;
         });
       },
+      /** 결산에서 발표할 항목을 차례대로 */
+      setRecordAwards(list) {
+        return mutate(() => { db.records.awards = list.map(str); return db.records.awards = awardsOf(db.records); });
+      },
       setRecordExcluded(id, on) {
         return mutate(() => { findRecordPerson(id).ex = !!on; return true; });
       },
@@ -1071,7 +1078,23 @@
     return { load: () => clone(saved), save: (db) => { saved = clone(db); }, peek: () => clone(saved) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords };
+  /**
+   * 연말 결산: 고른 항목마다 그 해 합계가 가장 많은 사람, 마지막은 종합(item: null).
+   * 종합도 월평균이 아니라 연간 합계로: 항목마다 최고 합계를 100점으로 놓고 비례한 점수를 비중대로 평균합니다.
+   * 대상은 종합 순위에 드는 사람. 같은 값이면 모두 1위, 모두 0이면 winners가 빈 배열.
+   */
+  function yearAwards(rec, year, members) {
+    const ok = rankRecords(rec, year, members).list.filter((x) => x.ok);
+    const w = weightsOf(rec), sumW = w.reduce((a, b) => a + b, 0), tops = rec.items.map((_, i) => Math.max(0, ...ok.map((x) => x.sums[i])));
+    const total = (x) => (sumW ? x.sums.reduce((a, v, i) => a + (tops[i] ? v / tops[i] * 100 : 0) * w[i], 0) / sumW : 0);
+    const best = (item, val) => {
+      const top = Math.max(0, ...ok.map(val));
+      return { item, value: Math.round(top * 100) / 100, winners: top > 0 ? ok.filter((x) => top - val(x) < 1e-6) : [] };
+    };
+    return { people: ok, list: awardsOf(rec).map((t) => { const i = rec.items.indexOf(t); return best(t, (x) => x.sums[i]); }).concat(best(null, total)) };
+  }
+
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords, yearAwards, awardsOf };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;
