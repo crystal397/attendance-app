@@ -2780,7 +2780,7 @@ html.lock, html.lock body { overflow: hidden; }
   }
   function awardReveal() {
     const s = podium, run = s.run, a = s.awards[s.idx], live = () => run === s.run, still = reducedMotion();
-    const total = a.item === null, ms = a.mvp ? 10000 : total ? 7500 : 5000, many = a.winners.length > 1;
+    const total = a.item === null, ms = a.mvp ? 10000 : total ? 7500 : 4000, many = a.winners.length > 1;
     const title = $("#pdTitle"), btn = $("#pdNext");
     s.done = false;
     title.textContent = a.mvp ? "올해의 MVP는…" : total ? "대망의 종합 1위는…" : awName(a) + " 1위는…";
