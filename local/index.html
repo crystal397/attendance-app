@@ -3163,7 +3163,7 @@ html.lock, html.lock body { overflow: hidden; }
   const MVP = { mvp: true, item: "", winners: [{}] }, MVP_TEXT = "우리 모두가 MVP입니다!!";
   const awKey = (a) => state.recYear + "|" + (a.mvp ? "*mvp" : a.item === null ? "*total" : "item:" + a.item);
   const awName = (a) => (a.mvp ? "MVP" : a.item === null ? "종합" : a.item);
-  const awValue = (a) => (a.item === null ? a.value.toFixed(1) + "점" : "연간 " + num2(a.value));
+  const awValue = (a) => (a.item === null ? a.value.toFixed(1) + "점" : "월평균 " + num2(a.value));
   function recAwards() {
     const rec = state.records, picked = AttStoreLib.awardsOf(rec);
     const { list: ranked, people } = AttStoreLib.yearAwards(rec, state.recYear, state.members), list = ranked.concat(MVP);
@@ -3191,7 +3191,7 @@ html.lock, html.lock body { overflow: hidden; }
     return el("div", { class: "stack" },
       el("div", { class: "score" },
         el("div", null, el("h3", { text: state.recYear + "년 결산" }),
-          el("p", { class: "sub", text: "부문은 연간 합계가 가장 많은 사람, 종합은 항목마다 연간 합계 1위를 100점으로 놓고 비중대로 더한 점수가 가장 높은 사람이에요. 부문에서 동점이면 종합 점수가 높은 사람이 1위예요. 대상 " + people.length + "명" })),
+          el("p", { class: "sub", text: "부문은 월평균(합계 ÷ 기록이 있는 개월 수)이 가장 높은 사람, 종합은 종합 순위 1위예요. 부문에서 동점이면 종합 점수가 높은 사람이 1위예요. 대상 " + people.length + "명(" + rec.min + "개월 이상 기록이 있는 사람)" })),
         el("div", null, rows),
         el("div", { class: "aw-foot" },
           open.length ? el("button", { type: "button", class: "small", text: "다시 가리기", onclick: () => { state.awShown.clear(); renderRecord(); } }) : null,
