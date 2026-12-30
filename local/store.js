@@ -1069,6 +1069,9 @@
     return {
       load: () => tx("readonly", (s) => s.get("db")),
       save: (db) => tx("readwrite", (s) => s.put(db, "db")),
+      // 발표 사진: 백업(엑셀)에는 넣지 않고 이 폰에만 따로 둡니다.
+      loadPhoto: () => tx("readonly", (s) => s.get("mvpPhoto")),
+      savePhoto: (url) => tx("readwrite", (s) => (url ? s.put(url, "mvpPhoto") : s.delete("mvpPhoto"))),
     };
   }
 
@@ -1081,7 +1084,8 @@
   /**
    * 연말 결산: 고른 항목마다 그 해 합계가 가장 많은 사람, 마지막은 종합(item: null).
    * 종합도 월평균이 아니라 연간 합계로: 항목마다 최고 합계를 100점으로 놓고 비례한 점수를 비중대로 평균합니다.
-   * 대상은 종합 순위에 드는 사람. 같은 값이면 모두 1위, 모두 0이면 winners가 빈 배열.
+   * 대상은 종합 순위에 드는 사람. 모두 0이면 winners가 빈 배열.
+   * 항목에서 같은 값이면 종합 점수가 높은 사람이 1위(tied: 같은 값이던 사람 수). 종합 점수까지 같을 때만 공동 1위.
    */
   function yearAwards(rec, year, members) {
     const ok = rankRecords(rec, year, members).list.filter((x) => x.ok);
@@ -1089,7 +1093,8 @@
     const total = (x) => (sumW ? x.sums.reduce((a, v, i) => a + (tops[i] ? v / tops[i] * 100 : 0) * w[i], 0) / sumW : 0);
     const best = (item, val) => {
       const top = Math.max(0, ...ok.map(val));
-      return { item, value: Math.round(top * 100) / 100, winners: top > 0 ? ok.filter((x) => top - val(x) < 1e-6) : [] };
+      const same = top > 0 ? ok.filter((x) => top - val(x) < 1e-6) : [], high = Math.max(0, ...same.map(total));
+      return { item, value: Math.round(top * 100) / 100, tied: same.length, winners: same.filter((x) => high - total(x) < 1e-6) };
     };
     return { people: ok, list: awardsOf(rec).map((t) => { const i = rec.items.indexOf(t); return best(t, (x) => x.sums[i]); }).concat(best(null, total)) };
   }
@@ -1098,6 +1103,8 @@
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;
-    root.AttStore = createStore(idbAdapter("attendance-app"));
+    const adapter = idbAdapter("attendance-app");
+    root.AttStore = createStore(adapter);
+    root.AttPhoto = { load: adapter.loadPhoto, save: adapter.savePhoto };
   }
 })(typeof self !== "undefined" ? self : globalThis);

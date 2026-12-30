@@ -382,6 +382,10 @@ html.lock, html.lock body { overflow: hidden; }
 .aw-row .r small { font-size: 13px; font-weight: 400; color: var(--muted); }
 .aw-foot { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-top: 6px; }
 .pd-spin { font-size: clamp(34px, 11vw, 64px); font-weight: 700; line-height: 1.2; opacity: .85; white-space: nowrap; }
+.pd-card.mvp { padding: 12px; gap: 12px; }
+.pd-card.mvp img { display: block; max-width: 100%; max-height: 56vh; border-radius: 14px; }
+.pd-card.mvp .pd-name { font-size: clamp(24px, 7.4vw, 46px); }
+.mvp-thumb { display: block; max-width: 100%; max-height: 220px; border-radius: 10px; margin: 8px 0; }
 .pd-team { font-size: 17px; color: var(--dim); margin-top: 2px; }
 .drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
@@ -763,7 +767,7 @@ html.lock, html.lock body { overflow: hidden; }
     loaded: false, error: "", lastBackup: "",
     pending: 0, editingId: null, seq: 0,
     fruits: [], fruitExc: [], fruitEditId: null,
-    records: { items: [], min: 3, weights: {}, people: [], months: {} }, recView: "award", awShown: new Set(), recYear: "", recItem: 0,
+    records: { items: [], min: 3, weights: {}, people: [], months: {} }, recView: "award", awShown: new Set(), mvpPhoto: "", recYear: "", recItem: 0,
   };
   if (!["check", "score", "draw", "roster", "fruit", "record"].includes(state.tab)) state.tab = "check";
   // 이 폰 한 대에서 관리자 한 사람이 쓰는 앱이라 언제나 관리자입니다.
@@ -2435,7 +2439,7 @@ html.lock, html.lock body { overflow: hidden; }
     // 순위 발표 소리(실제 녹음, 모두 CC0. 출처는 README). 바꿀 때는 파일과 아래 값만 고치면 됩니다.
     // from~to: 파일에서 쓸 구간(초), gain: 크기. 북은 to 지점이 가장 센 곳이라 끝에서부터 거꾸로 필요한 만큼 씁니다.
     const CLIPS = {
-      roll: { file: "sounds/drumroll.mp3", from: 0.1, to: 8.05, gain: 0.9 },
+      roll: { file: "sounds/drumroll.mp3", from: 0.1, to: 10.25, gain: 0.9 },
       reveal: { file: "sounds/tada.mp3", from: 0.3, to: 4.5, gain: 2 },
       clap: { file: "sounds/applause.mp3", from: 0.3, to: 6, gain: 1.6 },
     };
@@ -2472,7 +2476,7 @@ html.lock, html.lock body { overflow: hidden; }
       if (!x.buf) return;
       const n = ac.createBufferSource(), g = ac.createGain(), fade = rise ? 0.04 : Math.min(0.9, len / 2);
       n.buffer = x.buf; n.connect(g); g.connect(out);
-      g.gain.setValueAtTime(x.gain * (rise ? 0.2 : 1), at);
+      g.gain.setValueAtTime(x.gain * (!rise ? 1 : len > 6 ? 0.7 : 0.2), at);
       if (rise) g.gain.linearRampToValueAtTime(x.gain, at + len - fade); else g.gain.setValueAtTime(x.gain, at + len - fade);
       g.gain.linearRampToValueAtTime(0.0001, at + len);
       n.start(at, from, len);
@@ -2776,12 +2780,12 @@ html.lock, html.lock body { overflow: hidden; }
   }
   function awardReveal() {
     const s = podium, run = s.run, a = s.awards[s.idx], live = () => run === s.run, still = reducedMotion();
-    const total = a.item === null, ms = total ? 7500 : 5000, many = a.winners.length > 1;
+    const total = a.item === null, ms = a.mvp ? 10000 : total ? 7500 : 5000, many = a.winners.length > 1;
     const title = $("#pdTitle"), btn = $("#pdNext");
     s.done = false;
-    title.textContent = total ? "대망의 종합 1위는…" : awName(a) + " 1위는…";
+    title.textContent = a.mvp ? "올해의 MVP는…" : total ? "대망의 종합 1위는…" : awName(a) + " 1위는…";
     title.classList.add("last");
-    $("#podium").classList.toggle("gold", total);
+    $("#podium").classList.toggle("gold", total || !!a.mvp);
     btn.classList.add("wait");
     const spin = el("div", { class: "pd-spin", "aria-hidden": "true", text: "?" }), card = el("div", { class: "pd-card" }, spin);
     $("#pdBody").replaceChildren(card);
@@ -2789,13 +2793,14 @@ html.lock, html.lock body { overflow: hidden; }
 
     // 후보 이름이 빠르게 바뀝니다. 마지막에는 '?'로 돌아가 누구인지 미리 보이지 않습니다.
     const t0 = performance.now();
+    const names = a.mvp ? state.members.map((m) => m.name) : s.people.map((x) => x.p.name);
     let last = -1;
     const flip = () => {
       if (!live() || performance.now() - t0 >= ms) { if (live()) { spin.textContent = "?"; card.style.transform = ""; } return; }
-      let k = Math.floor(Math.random() * s.people.length);
-      if (k === last) k = (k + 1) % s.people.length;
+      let k = Math.floor(Math.random() * names.length);
+      if (k === last) k = (k + 1) % names.length;
       last = k;
-      spin.textContent = s.people[k].p.name;
+      spin.textContent = names[k] || "?";
       const p = (performance.now() - t0) / ms, r = () => (Math.random() - 0.5) * 12 * p * p;
       card.style.transform = "translate(" + r() + "px," + r() + "px)";
       setTimeout(flip, 75);
@@ -2810,17 +2815,23 @@ html.lock, html.lock body { overflow: hidden; }
       $("#podium").classList.add("gold");
       card.style.transform = "";
       card.className = "pd-card hit" + (many ? " many" : "");
-      card.replaceChildren(...a.winners.map((x) => el("div", null, el("div", { class: "pd-name", text: recLabel(x.p) }),
+      if (a.mvp) {
+        title.textContent = "올해의 MVP";
+        card.classList.add("mvp");
+        card.replaceChildren(...[state.mvpPhoto ? el("img", { src: state.mvpPhoto, alt: "우리 모두의 사진" }) : null, el("div", { class: "pd-name", text: MVP_TEXT })].filter(Boolean));
+        // 꽃가루를 몇 번 더
+        if (!still) for (const t of [1300, 2600, 3900]) setTimeout(() => { if (live()) confetti.burst(true, $("#pdConfetti"), card); }, t);
+      } else card.replaceChildren(...a.winners.map((x) => el("div", null, el("div", { class: "pd-name", text: recLabel(x.p) }),
         recTeam(x.p) ? el("div", { class: "pd-team", text: pdTeam(recTeam(x.p)) }) : null)), el("div", { class: "pd-pts", text: awValue(a) }));
       sfx.reveal(true);
       if (!still) confetti.burst(true, $("#pdConfetti"), card);
       setTimeout(() => {
         if (!live()) return;
         const n = nextAward();
-        btn.textContent = n < 0 ? "결산 보기" : "다음 부문: " + awName(s.awards[n]);
+        btn.textContent = n < 0 ? "결산 보기" : s.awards[n].mvp ? "마지막 발표: MVP" : "다음 부문: " + awName(s.awards[n]);
         btn.classList.remove("wait"); btn.focus({ preventScroll: true });
-      }, 2500);
-    }, ms + (total ? 1000 : PD_HUSH));
+      }, a.mvp ? 5000 : 2500);
+    }, ms + (a.mvp ? 1300 : total ? 1000 : PD_HUSH));
   }
 
   // 1위까지 공개한 뒤에 닫으면 점수표를 열고, 중간에 닫으면 계속 가려 둡니다.
@@ -3148,12 +3159,14 @@ html.lock, html.lock body { overflow: hidden; }
     return el("tr", { class: x.rank === 1 ? "top" : x.ok ? "" : "out" }, el("th", { class: "no", scope: "row", text: x.rank || "-" }), recNameCell(x), cells.flat());
   }
   // 연말 결산: 부문마다 1위만. 발표하기 전에는 가려 둡니다. 부문 이름은 기록 엑셀의 항목에서 고릅니다.
-  const awKey = (a) => state.recYear + "|" + (a.item === null ? "" : a.item);
-  const awName = (a) => (a.item === null ? "종합" : a.item);
+  // 맨 끝은 MVP: 계산 없이 올려 둔 사진과 함께 모두를 축하합니다.
+  const MVP = { mvp: true, item: "", winners: [{}] }, MVP_TEXT = "우리 모두가 MVP입니다!!";
+  const awKey = (a) => state.recYear + "|" + (a.mvp ? "*mvp" : a.item === null ? "*total" : "item:" + a.item);
+  const awName = (a) => (a.mvp ? "MVP" : a.item === null ? "종합" : a.item);
   const awValue = (a) => (a.item === null ? a.value.toFixed(1) + "점" : "연간 " + num2(a.value));
   function recAwards() {
     const rec = state.records, picked = AttStoreLib.awardsOf(rec);
-    const { list, people } = AttStoreLib.yearAwards(rec, state.recYear, state.members);
+    const { list: ranked, people } = AttStoreLib.yearAwards(rec, state.recYear, state.members), list = ranked.concat(MVP);
     const open = list.filter((a) => state.awShown.has(awKey(a)));
     const rows = list.map((a, i) => {
       const shown = state.awShown.has(awKey(a)), none = !a.winners.length;
@@ -3161,12 +3174,13 @@ html.lock, html.lock body { overflow: hidden; }
         el("div", null, el("div", { class: "t", text: awName(a) }),
           none ? el("div", { class: "r", text: "기록이 없어요" })
             : !shown ? el("div", { class: "r q", text: "???" })
-            : el("div", { class: "r" }, (a.winners.length > 1 ? "공동 1위 " : "") + a.winners.map((x) => recLabel(x.p)).join(", ") + " ", el("small", { text: awValue(a) }))),
+            : a.mvp ? el("div", { class: "r", text: MVP_TEXT })
+            : el("div", { class: "r" }, (a.winners.length > 1 ? "공동 1위 " : "") + a.winners.map((x) => recLabel(x.p)).join(", ") + " ", el("small", { text: awValue(a) + (a.tied > a.winners.length ? " · 동점 " + a.tied + "명 중 종합 점수순" : "") }))),
         none ? null : el("button", { type: "button", class: shown ? "small" : "btn", "aria-label": awName(a) + (shown ? " 다시 발표" : " 발표"), text: shown ? "다시" : "발표", onclick: () => openAwards(list, people, i) }));
     });
     const setup = el("details", { class: "panel", open: !picked.length },
-      el("summary", null, el("b", { text: "발표할 부문 고르기" }), " ", el("span", { class: "sub", text: picked.length ? picked.length + "개 + 종합" : "먼저 골라주세요" })),
-      el("p", { class: "sub", text: "발표할 차례대로 누르세요. 다시 누르면 빠져요. 종합은 늘 마지막이에요." }),
+      el("summary", null, el("b", { text: "발표할 부문 고르기" }), " ", el("span", { class: "sub", text: picked.length ? picked.length + "개 + 종합 + MVP" : "먼저 골라주세요" })),
+      el("p", { class: "sub", text: "발표할 차례대로 누르세요. 다시 누르면 빠져요. 종합과 MVP는 늘 마지막이에요." }),
       el("div", { class: "chips", style: "flex-wrap: wrap" }, rec.items.map((t) => {
         const n = picked.indexOf(t);
         return el("button", { type: "button", class: "chip", "aria-pressed": String(n >= 0), text: (n >= 0 ? n + 1 + ". " : "") + t,
@@ -3177,12 +3191,50 @@ html.lock, html.lock body { overflow: hidden; }
     return el("div", { class: "stack" },
       el("div", { class: "score" },
         el("div", null, el("h3", { text: state.recYear + "년 결산" }),
-          el("p", { class: "sub", text: "부문은 연간 합계가 가장 많은 사람, 종합은 항목마다 연간 합계 1위를 100점으로 놓고 비중대로 더한 점수가 가장 높은 사람이에요. 대상 " + people.length + "명" })),
+          el("p", { class: "sub", text: "부문은 연간 합계가 가장 많은 사람, 종합은 항목마다 연간 합계 1위를 100점으로 놓고 비중대로 더한 점수가 가장 높은 사람이에요. 부문에서 동점이면 종합 점수가 높은 사람이 1위예요. 대상 " + people.length + "명" })),
         el("div", null, rows),
         el("div", { class: "aw-foot" },
           open.length ? el("button", { type: "button", class: "small", text: "다시 가리기", onclick: () => { state.awShown.clear(); renderRecord(); } }) : null,
           list.some((x) => x.winners.length && !state.awShown.has(awKey(x))) ? el("button", { type: "button", class: "small", text: "발표 없이 모두 보기", onclick: () => { list.forEach((a) => state.awShown.add(awKey(a))); renderRecord(); } }) : null)),
-      setup);
+      mvpPanel(), setup);
+  }
+
+  // MVP 발표 사진. 큰 사진은 줄여서 이 폰에만 저장합니다.
+  let mvpOpen = false;
+  function mvpPanel() {
+    const has = !!state.mvpPhoto;
+    const input = el("input", { id: "mvpFile", class: "sr-only", type: "file", accept: "image/*", onchange: (ev) => pickMvpPhoto(ev.target) });
+    const box = el("details", { class: "panel" },
+      el("summary", null, el("b", { text: "MVP 발표 사진" }), " ", el("span", { class: "sub", text: has ? "준비됐어요" : "아직 없어요" })),
+      el("p", { class: "sub", text: "사진은 이 폰 안에만 저장돼요. 백업 파일에는 들어가지 않으니 폰을 바꾸면 다시 올려주세요." }),
+      has ? el("img", { class: "mvp-thumb", src: state.mvpPhoto, alt: "MVP 발표에 쓸 사진" }) : null,
+      el("div", { class: "actions left" }, el("label", { class: "btn filebtn", for: "mvpFile", text: has ? "사진 바꾸기" : "사진 고르기" }), input,
+        has ? armButton(el("button", { type: "button", class: "small danger", text: "삭제" }), "삭제", "정말 삭제", () => setMvpPhoto("", "사진을 지웠어요.")) : null));
+    box.open = mvpOpen;
+    box.addEventListener("toggle", () => { mvpOpen = box.open; });
+    return box;
+  }
+  async function pickMvpPhoto(input) {
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error("사진을 읽지 못했어요. 다른 사진을 골라주세요.")); img.src = url; });
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const cx = cv.getContext("2d");
+      cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); // 투명한 그림도 검게 나오지 않게
+      cx.drawImage(img, 0, 0, cv.width, cv.height);
+      await setMvpPhoto(cv.toDataURL("image/jpeg", 0.86), "사진을 저장했어요.");
+    } catch (e) { toast(errMsg(e) || "사진을 저장하지 못했어요."); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  async function setMvpPhoto(data, msg) {
+    try { await AttPhoto.save(data); } catch (e) { toast(errMsg(e) || "사진을 저장하지 못했어요."); return; }
+    state.mvpPhoto = data; mvpOpen = true;
+    toast(msg); renderRecord();
   }
 
   function weightPct(w, i) { const sum = w.reduce((a, b) => a + b, 0); return (sum ? Math.round(w[i] / sum * 100) : 0) + "%"; }
@@ -3357,6 +3409,7 @@ html.lock, html.lock body { overflow: hidden; }
     if (wk && wk.ym !== state.ym) { state.ym = wk.ym; state.day = wk.thu.getDate(); } }
   renderAll();
   load();
+  AttPhoto.load().then((d) => { if (d) { state.mvpPhoto = d; if (state.tab === "record") renderRecord(); } }).catch(() => {});
 })();
 </script>
 </body>

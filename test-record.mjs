@@ -115,7 +115,7 @@ await test("출석부 명단에 없는 사람은 순위·100점 기준에서 빠
   // 명단이 비어 있으면 아무도 빼지 않음
   assert.equal(rankRecords(await recs(s), "2026", []).hidden, 0);
 });
-await test("연말 결산: 고른 차례대로 연간 합계 1위, 공동 1위, 0은 없음, 마지막은 종합", async () => {
+await test("연말 결산: 고른 차례대로 연간 합계 1위, 동점은 종합 점수순, 0은 없음, 마지막은 종합", async () => {
   const { ad, s } = fresh();
   await s.bulkAdd([{ team: "1팀", name: "갑" }, { team: "1팀", name: "을" }, { team: "1팀", name: "병" }]);
   const H = ["번호", "이름", "가", "나", "다"], sh = (m, ...r) => [["2026년 " + m + "월"], H, ...r];
@@ -125,11 +125,15 @@ await test("연말 결산: 고른 차례대로 연간 합계 1위, 공동 1위, 
   assert.deepEqual((await run()).map((a) => a[0]), [null]);
   await s.setRecordAwards(["나", "가", "나", "없는항목", "다"]);
   const r = await run();
-  assert.deepEqual(r.slice(0, 3), [["나", 2, ["갑", "을"]], ["가", 6, ["갑"]], ["다", 0, []]]);   // 월평균이면 가는 병(5)이 1위
+  assert.deepEqual(r.slice(0, 3), [["나", 2, ["갑"]], ["가", 6, ["갑"]], ["다", 0, []]]);   // 월평균이면 가는 병(5)이 1위
   // 종합도 합계로: 갑 가 6/6·나 2/2, 병 가 5/6·나 1/2 (다는 모두 0) → 갑 200/3점
   assert.deepEqual(r.slice(3), [[null, 66.67, ["갑"]]]);
   assert.equal(rankRecords((await recs(s)), "2026", (await s.getState("2026-12")).members).list[0].p.name, "병"); // 월평균 순위는 그대로
   assert.deepEqual(sheetsToDb(Object.fromEntries(dbToSheets(ad.peek()))).db.records.awards, ["나", "가", "다"]);
+  // 종합 점수까지 같으면 공동 1위
+  await s.importRecords(parseRecordSheets({ "3월": sh(3, ["1*", "갑", 0, 0, 0], ["2*", "을", 4, 0, 0], ["3*", "병", 0, 0, 0]) }, ""));
+  const st3 = await s.getState("2026-12"), y = yearAwards(st3.records, "2026", st3.members).list;
+  assert.deepEqual(y.map((a) => [a.item, a.tied, a.winners.map((x) => x.p.name)]), [["나", 2, ["갑", "을"]], ["가", 2, ["갑", "을"]], ["다", 0, []], [null, 2, ["갑", "을"]]]);
   const old = ad.peek(); delete old.records.awards;
   assert.equal(yearAwards(old.records, "2026", old.members).list.length, 1);
 });
