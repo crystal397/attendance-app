@@ -387,6 +387,72 @@ html.lock, html.lock body { overflow: hidden; }
 .pd-card.mvp .pd-name { font-size: clamp(24px, 7.4vw, 46px); }
 .mvp-thumb { display: block; max-width: 100%; max-height: 220px; border-radius: 10px; margin: 8px 0; }
 .pd-team { font-size: 17px; color: var(--dim); margin-top: 2px; }
+/* 발표 모드: 폰을 가로로 눕히면 팀 점수·추첨·기록 탭에 발표에 필요한 것만 크게 (세로로 세우면 원래대로) */
+.show-title { display: none; }
+@media (orientation: landscape) and (max-height: 500px) {
+  html:is([data-tab=score], [data-tab=draw], [data-tab=record]) {
+    --bg: #0A1820; --surface: #14303D; --ink: #F3F7F9; --muted: #9FB4BF; --line: rgba(255,255,255,.16); --accent: #F5C451; --on-accent: #1B1405; --accent-soft: rgba(245,196,81,.14);
+    color-scheme: dark; background: #0A1820;
+    & body { background: radial-gradient(120% 90% at 50% 40%, #17394A 0%, #0A1820 60%, #050C10 100%) fixed; min-height: 100vh; }
+    & .top, & #notice, & #setPanel, & .tabbar button:not([data-tab=score], [data-tab=draw], [data-tab=record]) { display: none !important; }
+    & .wrap { max-width: none; padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
+    & main { padding-top: 8px; min-height: calc(100vh - 52px - env(safe-area-inset-bottom, 0px)); justify-content: center; }
+    & .tabbar { grid-template-columns: repeat(3, 1fr); background: rgba(5,12,16,.85); }
+    & .tabbar button { height: 44px; flex-direction: row; gap: 8px; font-size: 14px; }
+    & .show-title { display: block; text-align: center; font-size: 12vh; font-weight: 700; line-height: 1.2; color: var(--accent); }
+    & :is(#view-score, #view-draw, #view-record) > :not(.show-title, #scoreList, #drawForm, #recTable) { display: none !important; }
+    & section:not([hidden]) { display: flex; flex-direction: column; gap: 4vh; }
+    /* 팀 점수 */
+    & .cover { background: none; border: 0; padding: 0; gap: 3vh; }
+    & .cover .q { font-size: 20vh; } & .cover .sub, & .cover .secondary { display: none; }
+    & .cover .btn, & #drawBtn { width: auto; min-width: 300px; height: 15vh; font-size: 6.5vh; border-radius: 99px; }
+    & #scoreList:not(:has(.cover)) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+    & #scoreList .score:not(.cover) { padding: 8px 14px; }
+    & #scoreList .calc, & #scoreList details { display: none; }
+    & #view-score:has(.score:not(.cover)) .show-title { font-size: 8vh; } & #view-score:has(.score:not(.cover)) { gap: 2vh; }
+    /* 추첨 */
+    & #drawForm { background: none; border: 0; padding: 0; align-items: center; gap: 4vh; }
+    & .drawctl, & #drawCopy { display: none; }
+    & #drawResult { flex-flow: row wrap; justify-content: center; }
+    /* 결산 */
+    & #recTable > .stack > details, & .aw-foot, & #recTable > .stack > .score > :first-child { display: none; }
+    & #recTable > .stack > .score { background: none; border: 0; padding: 0; }
+    & .aw-rows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5vh 14px; }
+    & .aw-row { border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.05); padding: 2vh 14px; min-height: 31vh; gap: 10px; }
+    & .aw-row .t { font-size: 4.6vh; color: var(--ink); font-weight: 600; } & .aw-row .r { font-size: 6vh; color: var(--accent); line-height: 1.25; } & .aw-row .r small { display: block; font-size: 3.6vh; }
+    & #view-record { gap: 2vh; } & #view-record .show-title { font-size: 10vh; }
+  }
+}
+
+/* 가로 화면(폰을 눕혀 빔프로젝터로 띄울 때): 화면 높이에 맞춰 글자와 사진을 크게 */
+@media (orientation: landscape) {
+  .stage .stage-top { position: absolute; z-index: 4; top: max(10px, env(safe-area-inset-top, 0px)); left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .stage .stage-main { gap: 2vh; padding-bottom: 2vh; }
+  .stage .stage-title { font-size: min(10vh, 6vw); line-height: 1.2; }
+  .stage .stage-btn { height: max(44px, 8vh); font-size: max(17px, 3.2vh); width: auto; min-width: 220px; padding: 0 28px; }
+  .pd-card { width: min(100%, 84vw); min-height: 56vh; padding: 2vh 3vw; gap: 2vh; }
+  .pd-q, .pd-spin { font-size: min(28vh, 15vw); }
+  .pd-name { font-size: min(27vh, 15vw); line-height: 1.12; }
+  .pd-card.team .pd-name { font-size: min(18vh, 7vw); }
+  .pd-team { font-size: 6.5vh; }
+  .pd-pts { font-size: 7vh; }
+  .pd-card.many { flex-flow: row wrap; align-content: safe center; gap: 1vh 4vw; max-height: 66vh; }
+  .pd-card.many .pd-name { font-size: min(13vh, 7vw); }
+  .pd-card.many .pd-team { font-size: 4.5vh; }
+  .pd-card.many .pd-pts { font-size: 5vh; }
+  .podium:has(.pd-card.mvp) .stage-title { display: none; }
+  .pd-card.mvp { width: auto; max-width: 92vw; padding: 1.5vh; gap: 1vh; }
+  .pd-card.mvp img { max-height: 62vh; }
+  .pd-card.mvp .pd-name { font-size: min(11vh, 7vw); }
+  .pd-steps { width: min(100%, 84vw); gap: 1.5vw; }
+  .pd-step { gap: 1vh; }
+  .pd-step b { font-size: 5vh; } .pd-step.r1 b { font-size: 6.2vh; } .pd-step small { font-size: 4vh; }
+  .pd-block { font-size: 6vh; padding-top: 1.5vh; }
+  .pd-step.r1 .pd-block { height: 36vh; } .pd-step.r2 .pd-block { height: 25vh; } .pd-step.r3 .pd-block { height: 16vh; }
+  .reel { --row: 15.5vh; width: min(100%, 70vw); }
+  .stage-who { min-height: 6vh; font-size: 5vh; } .stage-who .badge { font-size: 3.6vh; }
+  .stage-list { max-width: 80vw; } .stage-list li { font-size: max(14px, 3.6vh); padding: .6vh 12px; }
+}
 .drawlog { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .drawlog h3 { margin: 10px 0 2px; font-size: 14px; }
 .lrow { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -500,6 +566,7 @@ html.lock, html.lock body { overflow: hidden; }
     </section>
 
     <section id="view-score" hidden>
+      <p class="show-title" id="showScore"></p>
       <div><h2>팀 점수</h2><p class="sub" id="scoreSub"></p></div>
       <div id="scoreList" class="stack"></div>
       <details class="panel howto">
@@ -529,6 +596,7 @@ html.lock, html.lock body { overflow: hidden; }
     </section>
 
     <section id="view-draw" hidden>
+      <p class="show-title" id="showDraw"></p>
       <div><h2>응모권 추첨</h2><p class="sub" id="drawSub"></p></div>
       <div class="cards">
         <div class="stat"><div class="t">참가자</div><div class="v" id="drawPeople">0</div></div>
@@ -643,6 +711,7 @@ html.lock, html.lock body { overflow: hidden; }
     </section>
 
     <section id="view-record" hidden>
+      <p class="show-title" id="showRecord"></p>
       <div><h2>월별 기록</h2><p class="sub" id="recSub"></p></div>
       <div class="chips" id="recYears" role="group" aria-label="연도" hidden></div>
       <details class="panel" id="recAdd" open>
@@ -682,7 +751,7 @@ html.lock, html.lock body { overflow: hidden; }
   <button type="button" data-tab="score"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>팀 점수</button>
   <button type="button" data-tab="draw"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 002-2h12a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H6a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M10 6v12" stroke-dasharray="2 2"/></svg>추첨</button>
   <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
-  <button type="button" data-tab="fruit"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="9" r="2.3"/><circle cx="12" cy="9" r="2.3"/><circle cx="16.5" cy="9" r="2.3"/><circle cx="9.75" cy="13.2" r="2.3"/><circle cx="14.25" cy="13.2" r="2.3"/><circle cx="12" cy="17.4" r="2.3"/><path d="M12 6.7V3.5M12 4.6c1.3-1.1 3-1.3 4.3-.7"/></svg>🍇관리</button>
+  <button type="button" data-tab="fruit">관리</button>
   <button type="button" data-tab="record"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 5.5H4.5c0 3 1.3 4.7 3.8 5M16 5.5h3.5c0 3-1.3 4.7-3.8 5M12 13v4M8.5 20h7M10 17h4"/></svg>기록</button>
 </nav>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -1153,6 +1222,9 @@ html.lock, html.lock body { overflow: hidden; }
   }
 
   function renderTabs() {
+    document.documentElement.dataset.tab = state.tab; // 가로 발표 모드에서 씁니다
+    $("#showScore").textContent = monthOf(state.ym) + " 팀 순위";
+    $("#showDraw").textContent = monthOf(state.ym) + " 응모권 추첨";
     for (const b of document.querySelectorAll(".tabbar button")) {
       if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     }
@@ -2744,7 +2816,7 @@ html.lock, html.lock body { overflow: hidden; }
       s.done = s.idx >= s.groups.length;
       title.textContent = pdRank(g);
       card.style.transform = "";
-      card.className = "pd-card hit" + (g.length > 1 ? " many" : "");
+      card.className = "pd-card hit team" + (g.length > 1 ? " many" : "");
       card.replaceChildren(...g.map((t) => el("div", null, el("div", { class: "pd-name", text: pdName(t) }), el("div", { class: "pd-pts", text: fmt(t.final) + "점" }))));
       sfx.reveal(first);
       if (first && !still) confetti.burst(true, $("#pdConfetti"), card);
@@ -3136,6 +3208,7 @@ html.lock, html.lock body { overflow: hidden; }
       box.replaceChildren(state.loaded ? emptyBox("아직 기록이 없어요", "위에서 기록 엑셀을 골라 추가하세요.") : loadingOrEmpty() || "");
       return;
     }
+    $("#showRecord").textContent = state.recYear + "년 결산";
     const r = AttStoreLib.rankRecords(rec, state.recYear, state.members), last = r.yms[r.yms.length - 1];
     $("#recSub").textContent = state.recYear + "년 " + r.yms.length + "개월 · " + ymParts(last).m + "월 명단 " + r.list.length + "명 기준" + (r.hidden ? " · 출석부 명단에 없는 " + r.hidden + "명 제외" : "");
     renderRecLinks();
@@ -3192,7 +3265,7 @@ html.lock, html.lock body { overflow: hidden; }
       el("div", { class: "score" },
         el("div", null, el("h3", { text: state.recYear + "년 결산" }),
           el("p", { class: "sub", text: "부문은 월평균(합계 ÷ 기록이 있는 개월 수)이 가장 높은 사람, 종합은 종합 순위 1위예요. 부문에서 동점이면 종합 점수가 높은 사람이 1위예요. 대상 " + people.length + "명(" + rec.min + "개월 이상 기록이 있는 사람)" })),
-        el("div", null, rows),
+        el("div", { class: "aw-rows" }, rows),
         el("div", { class: "aw-foot" },
           open.length ? el("button", { type: "button", class: "small", text: "다시 가리기", onclick: () => { state.awShown.clear(); renderRecord(); } }) : null,
           list.some((x) => x.winners.length && !state.awShown.has(awKey(x))) ? el("button", { type: "button", class: "small", text: "발표 없이 모두 보기", onclick: () => { list.forEach((a) => state.awShown.add(awKey(a))); renderRecord(); } }) : null)),
