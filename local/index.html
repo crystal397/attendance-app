@@ -395,7 +395,7 @@ html.lock, html.lock body { overflow: hidden; }
 .mt-item:first-child { border-top: 0; }
 .mt-item > label { flex: 1; flex-direction: row; gap: 10px; align-items: flex-start; font-size: 16px; color: var(--ink); padding: 6px 0; line-height: 1.4; overflow-wrap: anywhere; }
 .mt-item input[type="checkbox"], .mt-chk input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--accent); }
-.mt-item small { display: block; font-size: 13px; color: var(--muted); }
+.mt-item small { display: block; white-space: pre-line; font-size: 13px; color: var(--muted); }
 .mt-item.done .t { text-decoration: line-through; color: var(--muted); }
 .mt-item .badge { margin-left: 6px; }
 .mt-item > .small { margin-top: 4px; flex: none; }
@@ -706,6 +706,10 @@ html.lock, html.lock body { overflow: hidden; }
       <div id="meetBox" class="stack" hidden>
         <div class="segbtns" id="meetKinds" role="group" aria-label="회의 종류">
           <button type="button" data-mkind="team">팀회의</button><button type="button" data-mkind="exec">임원진회의</button>
+        </div>
+        <div id="meetPull" class="panel" hidden>
+          <p class="sub" id="meetPullSub"></p>
+          <button class="btn" type="button" id="meetPullBtn"></button>
         </div>
         <div id="meetCarry" class="panel" hidden></div>
         <div class="panel">
@@ -2177,6 +2181,15 @@ html.lock, html.lock body { overflow: hidden; }
       if (moved || document.activeElement !== $(id)) $(id).value = v;
     for (const id of ["#mtDate", "#mtPlace", "#mtClosing", "#mtExtra", "#mtNew"]) $(id).disabled = !state.loaded;
 
+    // 임원진회의는 같은 달 팀회의 내용을 가져와 이어 갑니다.
+    const team = teamMeet(), pulled = m.items.some((x) => x.team), mon = monthOf(state.ym);
+    $("#meetPull").hidden = state.meetKind !== "exec" || !state.loaded;
+    $("#meetPullBtn").textContent = mon + " 팀회의 내용 " + (pulled ? "다시 가져오기" : "가져오기");
+    $("#meetPullBtn").disabled = !team;
+    $("#meetPullSub").textContent = !team ? mon + " 팀회의에 적은 내용이 아직 없어요." : pulled
+      ? "팀회의를 고쳤으면 다시 가져오세요. 여기서 적은 결과와 추가 안건은 그대로 둡니다."
+      : "팀회의 안건과 정한 내용을 가져온 뒤, 추가 안건만 더하면 됩니다.";
+
     const box = $("#meetCarry");
     box.hidden = !carry.length || !state.loaded;
     if (!box.hidden) box.replaceChildren(
@@ -2190,14 +2203,28 @@ html.lock, html.lock body { overflow: hidden; }
       : [el("p", { class: "sub", text: "아직 안건이 없어요. ‘매달 하는 안건’으로 넣으면 다음 달부터 자동으로 채워집니다." })]));
     const at = { ym: state.ym, kind: state.meetKind };
     $("#meetResults").replaceChildren(...m.items.map((x, i) => el("label", null, (i + 1) + ". " + x.text,
-      el("textarea", { maxlength: 1000, placeholder: x.weekly ? "더 적을 내용 (없으면 비워 두기)" : "정한 내용",
+      el("textarea", { maxlength: 1000, placeholder: x.team && !x.weekly ? "정한 내용 (팀회의 내용대로면 비워 두기)" : x.weekly ? "더 적을 내용 (없으면 비워 두기)" : "정한 내용",
         oninput: (ev) => { const v = ev.target.value; saveMeet((mm) => { const y = mm.items.find((z) => z.id === x.id); if (y) y.result = v; }, at, true); } }, x.result || ""))));
   }
+  function teamMeet() {
+    const t = state.meetings[state.ym] && state.meetings[state.ym].team;
+    return t && t.items.length ? t : null;
+  }
+  $("#meetPullBtn").addEventListener("click", () => {
+    commitMeetFields();
+    const t = teamMeet();
+    if (!t || state.meetKind !== "exec") return;
+    state.meetEdit = "";
+    saveMeet((m) => { m.items = AttStoreLib.pullTeam(m, t).items; });
+    renderMeet();
+    toast("팀회의 안건 " + t.items.length + "개를 가져왔어요.");
+  });
   function meetRow(x, i, n) {
+    const notes = AttStoreLib.noteLines(x);
     const edit = (fn) => { saveMeet((m) => fn(m.items, m.items.findIndex((y) => y.id === x.id))); renderMeet(); };
     if (state.meetEdit !== x.id) return el("div", { class: "mt-item" + (x.done ? " done" : "") },
       el("label", null, el("input", { type: "checkbox", checked: x.done, "aria-label": x.text + " 끝남", onchange: (ev) => { const on = ev.target.checked; edit((l, k) => { l[k].done = on; }); } }),
-        el("span", null, el("span", { class: "t", text: (i + 1) + ". " + x.text }), x.every ? el("span", { class: "badge", text: "매달" }) : null, x.memo ? el("small", { text: x.memo }) : null)),
+        el("span", null, el("span", { class: "t", text: (i + 1) + ". " + x.text }), x.every ? el("span", { class: "badge", text: "매달" }) : null, x.team ? el("span", { class: "badge", text: "팀회의" }) : null, notes.length ? el("small", { text: notes.join("\n") }) : null)),
       el("button", { type: "button", class: "small", text: "고치기", "aria-label": x.text + " 고치기", onclick: () => { state.meetEdit = x.id; renderMeet(); } }),
       x.weekly ? el("div", { class: "mt-weeks" }, AttStoreLib.weekRows(x, state.ym, state.holidays).flatMap((r) => [el("span", { text: r.label }),
         r.off ? el("span", { class: "sub", text: "휴일" }) : el("input", { value: r.text, maxlength: 80, autocomplete: "off", placeholder: "미정", "aria-label": r.label + " " + x.text,
@@ -2274,7 +2301,7 @@ html.lock, html.lock body { overflow: hidden; }
     const DW = 82, DH = 92, tx = PAD + DW + 18, tw = W - tx - PAD, ix = PAD + 42, iw = W - ix - PAD;
     const title = wrap(AttStoreLib.MEET_KINDS[kind] + (result ? " 결과" : ""), font(700, 30), tw), place = m.place ? wrap(m.place, font(500, 16), tw) : [];
     const BF = result ? font(500, 16) : font(400, 15), BH = result ? 24 : 21; // 결과는 본문이라 메모보다 크고 진하게
-    const items = m.items.map((x) => { const a = wrap(x.text, font(700, 20), iw), b = (result ? AttStoreLib.resultLines(x) : x.memo ? [x.memo] : []).flatMap((t) => wrap(t, BF, iw)); const w = AttStoreLib.weekRows(x, ym, state.holidays).map((r) => ({ label: r.label, dim: r.off || !r.text, t: wrap(AttStoreLib.weekText(r), font(500, 16), iw - 52) }));
+    const items = m.items.map((x) => { const a = wrap(x.text, font(700, 20), iw), b = (result ? AttStoreLib.resultLines(x) : AttStoreLib.noteLines(x)).flatMap((t) => wrap(t, BF, iw)); const w = AttStoreLib.weekRows(x, ym, state.holidays).map((r) => ({ label: r.label, dim: r.off || !r.text, t: wrap(AttStoreLib.weekText(r), font(500, 16), iw - 52) }));
       const wh = w.reduce((s, r) => s + r.t.length * 24 + 4, w.length ? 4 : 0);
       return { a, b, w, ink: result && !!(x.result || "").trim(), h: Math.max(30, a.length * 28 + b.length * BH + wh) + 22 }; });
     const foot = result ? (m.extra ? ["전달사항", ...AttStoreLib.lines(m.extra)] : []) : m.closing ? [m.closing] : [];

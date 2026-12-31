@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
-const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, dateKey, monthKey, meetingOf, meetingText, weekRows } = require("./local/store.js");
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, dateKey, monthKey, meetingOf, meetingText, weekRows, pullTeam } = require("./local/store.js");
 
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
@@ -344,6 +344,33 @@ await test("회의 결과: 정한 내용·전달사항, 다음 달엔 빈칸, �
   assert.deepEqual([n.m.extra, n.m.items.map((x) => x.result), n.carry.map((x) => x.result)], ["", [""], ["", ""]]);
   const back = sheetsToDb(sheetsObj(dbToSheets(ad.peek()))).db.meetings["2027-01"].exec;
   assert.deepEqual([back.extra, back.items.map((x) => x.result)], ["하나\n둘", ["첫 줄\n둘째 줄", "", "", ""]]);
+});
+
+await test("임원진회의로 팀회의 가져오기: 합치기, 다시 가져와도 적은 것은 그대로, 백업 뒤에도", async () => {
+  const { ad, s } = fresh();
+  await s.saveMember({ team: "1팀", name: "홍길동" });
+  let all = await s.saveMeeting("2027-01", "team", { items: [{ text: "가", weekly: true, weeks: { 6: "하나", 13: "둘" }, every: true }, { text: "나", result: "정함\n더" }, { text: "다" }, { text: "라" }] });
+  all = await s.saveMeeting("2027-01", "exec", { items: [{ text: "추가" }, { text: "나", every: true, memo: "메모" }] });
+  const T = () => all["2027-01"].team, names = (m) => m.items.map((x) => x.text);
+  let e = pullTeam(all["2027-01"].exec, T());
+  assert.deepEqual(names(e), ["가", "추가", "나", "다", "라"]);   // 같은 이름은 하나로
+  assert.deepEqual([e.items[0].weeks, e.items[2].every, e.items[2].team.ref, e.items[3].team.ref], [{ 6: "하나", 13: "둘" }, true, "정함\n더", "다음에 이어서"]);
+  assert.deepEqual(all["2027-01"].exec.items.map((x) => x.team), [null, null]);   // 원래 것은 그대로
+  assert.match(meetingText(e, "2027-01", "exec"), /3\. 나\n  - 메모\n  - 팀회의: 정함\n  - 더\n/);
+  assert.match(meetingText(e, "2027-01", "exec", null, true), /2\. 추가\n  - 다음에 이어서\n\n3\. 나\n  - 팀회의 내용대로/);
+  e.items[0].weeks[13] = "고침"; e.items[3].result = "임원 결과";
+  all = await s.saveMeeting("2027-01", "exec", e);
+  // 백업에서 되살려 ID가 바뀌어도 이어집니다.
+  const back = createStore(memoryAdapter(sheetsToDb(sheetsObj(dbToSheets(ad.peek()))).db));
+  all = (await back.getState("2027-01")).meetings;
+  const t2 = T(); t2.items[0].weeks = { 6: "새 하나", 13: "새 둘", 20: "셋" }; t2.items[1].result = "바뀜"; t2.items.splice(2, 2); t2.items.push({ id: "z", text: "마" });
+  e = pullTeam(all["2027-01"].exec, t2);
+  assert.deepEqual(names(e), ["가", "추가", "나", "다", "마"]);   // 라는 손대지 않아 빠지고, 다는 결과가 있어 남음
+  assert.deepEqual([e.items[0].weeks, e.items[2].team.ref, e.items[3].result], [{ 6: "새 하나", 13: "고침", 20: "셋" }, "바뀜", "임원 결과"]);
+  assert.deepEqual(pullTeam(e, t2), e);   // 한 번 더 눌러도 같음
+  all = await back.saveMeeting("2027-01", "exec", e);
+  const n = meetingOf(all, "2027-02", "exec");
+  assert.deepEqual([n.m.items.map((x) => [x.text, x.team]), n.carry.map((x) => x.text)], [[["나", null]], ["추가"]]);
 });
 
 void emptyDb; void dbToSheets;

@@ -18,7 +18,8 @@
  *               {items: [항목 이름], min: 순위에 넣을 최소 개월 수, weights: { 항목 이름: 비중 } (없으면 1),
  *                people: [{id, name, key(동명이인 구분 번호), memberId(명단 사람 | ''), ex: 순위에서 뺌}],
  *                months: { 'yyyy-MM': [[사람ID, 값, 값, …]] }}   줄 순서 = 엑셀 순서, 값 순서 = items 순서
- *   meetings    { 'yyyy-MM': { team | exec: {date, place, closing, extra: 결과에 붙는 전달사항, asked: 넘길지 물어봤음, items: [{id, text, memo, every: 매달, done, weekly: 수요일별로 적기, weeks: { 일: 내용 }, result: 정한 내용}]} } }
+ *   meetings    { 'yyyy-MM': { team | exec: {date, place, closing, extra: 결과에 붙는 전달사항, asked: 넘길지 물어봤음, items: [{id, text, memo, every: 매달, done, weekly: 수요일별로 적기, weeks: { 일: 내용 }, result: 정한 내용,
+ *                 team: 임원진회의에 가져온 팀회의 안건 {id, text, ref: 팀회의에서 정한 내용, weeks: 가져올 때의 수요일 내용} | null}]} } }
  *   meta        {lastBackup, created}
  *
  * 백업 파일은 예전 구글 시트와 같은 탭 구성의 엑셀입니다(dbToSheets / sheetsToDb).
@@ -436,7 +437,42 @@
   /** 결과 공지에 넣을 줄. 적지 않았으면 끝났는지로 대신하고, 수요일별 안건은 수요일 줄이 결과입니다. */
   function resultLines(x) {
     const l = lines(x.result);
-    return l.length || x.weekly ? l : [x.done ? "완료" : "다음에 이어서"];
+    return l.length || x.weekly ? l : [x.team ? "팀회의 내용대로" : x.done ? "완료" : "다음에 이어서"];
+  }
+  /** 안건 아래에 작게 붙는 줄: 메모와 팀회의에서 정한 내용 */
+  function noteLines(x) {
+    return (x.memo ? [x.memo] : []).concat(lines(x.team && x.team.ref).map((t, i) => (i ? "" : "팀회의: ") + t));
+  }
+  const cleanTeam = (t) => (t ? { id: str(t.id), text: oneLine(t.text, 80), ref: manyLines(t.ref), weeks: cleanWeeks(t.weeks) } : null);
+  /**
+   * 임원진회의 m에 팀회의 t의 내용을 가져옵니다(다시 가져와도 됨). 새 임원진회의를 돌려줍니다.
+   * 팀회의에서 온 부분만 바꾸고, 임원진회의에서 적은 것(결과·메모·고친 수요일·추가 안건)은 그대로 둡니다.
+   */
+  function pullTeam(m, t) {
+    const out = clone(m), used = new Set();
+    for (const src of t.items) {
+      const team = cleanTeam({ id: src.id, text: src.text, ref: resultLines(src).join("\n"), weeks: src.weeks });
+      const free = out.items.filter((x) => !used.has(x));
+      let x = free.find((y) => y.team && y.team.id && y.team.id === src.id) || free.find((y) => y.team && y.team.text === src.text) || free.find((y) => y.text === src.text);
+      if (!x) {
+        x = { id: newId("a"), text: src.text, memo: "", every: false, done: false, weekly: false, weeks: {}, result: "", team: null };
+        let at = 0;
+        out.items.forEach((y, i) => { if (y.team) at = i + 1; });
+        out.items.splice(at, 0, x);
+      }
+      used.add(x);
+      if (x.team && x.text === x.team.text) x.text = src.text;
+      const mine = cleanWeeks(x.weeks), before = (x.team && x.team.weeks) || {}, weeks = {};
+      for (const d of new Set(Object.keys(mine).concat(Object.keys(before), Object.keys(team.weeks)))) {
+        const v = (mine[d] || "") === (before[d] || "") ? team.weeks[d] : mine[d];
+        if (v) weeks[d] = v;
+      }
+      x.weeks = weeks; x.weekly = x.weekly || !!src.weekly; x.team = team;
+    }
+    // 팀회의에서 지운 안건: 임원진회의에서 손대지 않았으면 같이 빼고, 적은 것이 있으면 남깁니다.
+    const same = (a, b) => JSON.stringify(cleanWeeks(a)) === JSON.stringify(cleanWeeks(b));
+    out.items = out.items.filter((x) => used.has(x) || !x.team || x.every || x.done || x.memo || str(x.result) || !same(x.weeks, x.team.weeks));
+    return out;
   }
   function cleanWeeks(w) {
     const out = {};
@@ -455,7 +491,7 @@
     m = m || {};
     return { date: dateKey(m.date) || "", place: oneLine(m.place, 40), closing: oneLine(m.closing, 100), extra: manyLines(m.extra), asked: !!m.asked,
       items: (Array.isArray(m.items) ? m.items : []).map((x) => ({ id: str(x.id) || newId("a"), text: oneLine(x.text, 80), memo: oneLine(x.memo, 200),
-        every: !!x.every, done: !!x.done, weekly: !!x.weekly, weeks: cleanWeeks(x.weeks), result: manyLines(x.result) })).filter((x) => x.text) };
+        every: !!x.every, done: !!x.done, weekly: !!x.weekly, weeks: cleanWeeks(x.weeks), result: manyLines(x.result), team: cleanTeam(x.team) })).filter((x) => x.text) };
   }
   /**
    * 그 달 회의. 아직 저장한 적이 없으면 가장 가까운 지난 회의에서 매달 안건·장소·마무리 말을 이어받습니다.
@@ -466,9 +502,9 @@
     const prevYm = Object.keys(all).filter((k) => k < ym && all[k][kind]).sort().pop() || "";
     const prev = prevYm ? all[prevYm][kind] : null;
     const m = clone(saved || { date: "", place: prev ? prev.place : "", closing: prev ? prev.closing : MEET_CLOSING, extra: "", asked: false,
-      items: prev ? prev.items.filter((x) => x.every).map((x) => Object.assign({}, x, { memo: "", done: false, weeks: {}, result: "" })) : [] });
+      items: prev ? prev.items.filter((x) => x.every).map((x) => Object.assign({}, x, { memo: "", done: false, weeks: {}, result: "", team: null })) : [] });
     const has = new Set(m.items.map((x) => x.text));
-    const carry = !prev || m.asked ? [] : clone(prev.items.filter((x) => !x.every && !x.done && !has.has(x.text)).map((x) => Object.assign({}, x, { weeks: {}, result: "" })));
+    const carry = !prev || m.asked ? [] : clone(prev.items.filter((x) => !x.every && !x.done && !x.team && !has.has(x.text)).map((x) => Object.assign({}, x, { weeks: {}, result: "" })));
     return { m, prevYm, carry };
   }
   /** 카톡에 붙여넣을 글자. result면 회의 결과, 아니면 안건 공지 */
@@ -477,7 +513,7 @@
     const when = d ? mo + "월 " + d + "일 (" + WD[weekday(m.date.slice(0, 7), d)] + ")" : "";
     const info = [when, result ? "" : m.place].filter(Boolean).join(" · ");
     const items = m.items.map((x, i) => [i + 1 + ". " + x.text]
-      .concat((result ? resultLines(x) : x.memo ? [x.memo] : []).map((t) => "  - " + t), weekRows(x, ym, holidays).map((r) => "  - " + r.label + " " + weekText(r))).join("\n"));
+      .concat((result ? resultLines(x) : noteLines(x)).map((t) => "  - " + t), weekRows(x, ym, holidays).map((r) => "  - " + r.label + " " + weekText(r))).join("\n"));
     const foot = result ? (m.extra ? "[전달사항]\n" + lines(m.extra).join("\n") : "") : m.closing;
     const head = "[" + Number(ym.slice(5)) + "월 " + MEET_KINDS[kind] + (result ? " 결과" : " 안건") + "]" + (info ? "\n" + info : "");
     return [head].concat(items, foot || []).join("\n\n");
@@ -539,11 +575,13 @@
         rec0.months[ym].map((r) => { const p = pById.get(r[0]); return [ym, p.name, p.key].concat(r.slice(1)); })))]);
     }
     const meets = Object.keys(db.meetings).sort().flatMap((ym) => Object.keys(MEET_KINDS).filter((k) => db.meetings[ym][k]).map((k) => [ym, MEET_KINDS[k], db.meetings[ym][k]]));
+    const weeksOut = (w) => Object.keys(w || {}).map((d) => d + "일 " + w[d]).join("\n");
     if (meets.length) {
       sheets.push([MEET_SHEET, [["월", "회의", "날짜", "장소", "마무리", "넘김확인", "전달사항"]].concat(meets.map(([ym, k, m]) => [ym, k, m.date, m.place, m.closing, m.asked ? "O" : "", m.extra || ""]))]);
-      sheets.push([MEET_ITEM_SHEET, [["월", "회의", "안건", "메모", "매달", "끝남", "수요일별", "수요일 내용", "결과"]].concat(meets.flatMap(([ym, k, m]) =>
+      sheets.push([MEET_ITEM_SHEET, [["월", "회의", "안건", "메모", "매달", "끝남", "수요일별", "수요일 내용", "결과", "팀회의 안건", "팀회의 내용", "팀회의 수요일"]].concat(meets.flatMap(([ym, k, m]) =>
         m.items.map((x) => [ym, k, x.text, x.memo, x.every ? "O" : "", x.done ? "O" : "",
-          x.weekly ? "O" : "", Object.keys(x.weeks || {}).map((d) => d + "일 " + x.weeks[d]).join("\n"), x.result || ""])))]);
+          x.weekly ? "O" : "", weeksOut(x.weeks), x.result || ""]
+          .concat(x.team ? [x.team.text, x.team.ref, weeksOut(x.team.weeks)] : ["", "", ""]))))]);
     }
     for (const ym of Object.keys(db.att).sort()) {
       const rec = db.att[ym] || {};
@@ -694,6 +732,7 @@
     relinkRecords(db);
 
     const kindOf = (v) => Object.keys(MEET_KINDS).find((k) => MEET_KINDS[k] === str(v));
+    const weeksIn = (v) => Object.fromEntries(lines(v).map((t) => /^(\d+)일 (.+)$/.exec(t)).filter(Boolean).map((a) => [a[1], a[2]]));
     const itemRows = rowsOf(MEET_ITEM_SHEET);
     let meetings = 0;
     rowsOf(MEET_SHEET).forEach((v) => {
@@ -701,7 +740,8 @@
       if (!validYm(ym) || !kind) return;
       const items = itemRows.filter((r) => monthKey(r[0]) === ym && kindOf(r[1]) === kind)
         .map((r) => ({ text: r[2], memo: r[3], every: !!str(r[4]), done: !!str(r[5]), weekly: !!str(r[6]),
-          weeks: Object.fromEntries(str(r[7]).split(/\r?\n/).map((t) => /^(\d+)일 (.+)$/.exec(t.trim())).filter(Boolean).map((a) => [a[1], a[2]])), result: r[8] }));
+          weeks: weeksIn(r[7]), result: r[8],
+          team: str(r[9]) ? { text: r[9], ref: r[10], weeks: weeksIn(r[11]) } : null }));
       (db.meetings[ym] = db.meetings[ym] || {})[kind] = cleanMeeting({ date: v[2], place: v[3], closing: v[4], asked: !!str(v[5]), extra: v[6], items });
       meetings++;
     });
@@ -1188,7 +1228,7 @@
     return { people: ok, list: awardsOf(rec).map((t) => { const i = rec.items.indexOf(t); return best(t, (x) => x.avgs[i]); }).concat(best(null, total)) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords, yearAwards, awardsOf, meetingOf, meetingText, weekRows, weekText, resultLines, lines, MEET_KINDS };
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords, yearAwards, awardsOf, meetingOf, meetingText, weekRows, weekText, resultLines, noteLines, pullTeam, lines, MEET_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;
