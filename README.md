@@ -28,7 +28,7 @@
 |---|---|
 | `local/index.html` | 앱 화면 |
 | `local/store.js` | 폰 안 저장소(IndexedDB): 읽기·쓰기·검사, 백업 엑셀 변환 |
-| `local/sw.js` | 오프라인 실행 (고쳐서 다시 올릴 때 `VERSION`과 `index.html`의 `APP_VERSION`을 똑같이 바꿉니다) |
+| `local/sw.js` | 오프라인 실행 (고쳐서 다시 올릴 때 `VERSION`을 바꿉니다) |
 | `local/manifest.webmanifest`, `local/icons/` | 홈 화면 앱 이름·아이콘 |
 | `local/vendor/xlsx.full.min.js` | 엑셀 읽고 쓰기 도구 ([SheetJS](https://sheetjs.com), Apache-2.0) |
 | `local/설치안내.md` | 배포·설치·이전·백업 방법 |
