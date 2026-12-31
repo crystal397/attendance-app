@@ -2205,7 +2205,7 @@ html.lock, html.lock body { overflow: hidden; }
       : [el("p", { class: "sub", text: "아직 안건이 없어요. ‘매달 하는 안건’으로 넣으면 다음 달부터 자동으로 채워집니다." })]));
     const at = { ym: state.ym, kind: state.meetKind };
     $("#meetResults").replaceChildren(...m.items.map((x, i) => el(x.weekly ? "div" : "label", { class: x.weekly ? "wk" : null }, (i + 1) + ". " + x.text, x.weekly ? weekInputs(x) : null,
-      el("textarea", { maxlength: 1000, "aria-label": x.text + " 결과", placeholder: x.team && !x.weekly ? "정한 내용 (팀회의 내용대로면 비워 두기)" : x.weekly ? "더 적을 내용 (없으면 비워 두기)" : "정한 내용",
+      el("textarea", { maxlength: 1000, "aria-label": x.text + " 결과", placeholder: x.team && !x.weekly ? "비워 두면 팀회의 내용이 그대로 나갑니다" : x.weekly ? "더 적을 내용 (없으면 비워 두기)" : "정한 내용",
         oninput: (ev) => { const v = ev.target.value; saveMeet((mm) => { const y = mm.items.find((z) => z.id === x.id); if (y) y.result = v; }, at, true); } }, x.result || ""))));
   }
   function teamMeet() {
@@ -2217,7 +2217,7 @@ html.lock, html.lock body { overflow: hidden; }
     const t = teamMeet();
     if (!t || state.meetKind !== "exec") return;
     state.meetEdit = "";
-    saveMeet((m) => { m.items = AttStoreLib.pullTeam(m, t).items; });
+    saveMeet((m) => { Object.assign(m, AttStoreLib.pullTeam(m, t)); });
     renderMeet();
     toast("팀회의 안건 " + t.items.length + "개를 가져왔어요.");
   });
@@ -2270,6 +2270,7 @@ html.lock, html.lock body { overflow: hidden; }
     commitMeetFields();
     const { m } = meetNow();
     if (!m.items.length) { toast("안건을 먼저 넣어주세요."); return null; }
+    if (!m.date) toast("날짜를 안 적어서 ‘" + monthOf(state.ym) + "’만 나와요. 위에서 날짜를 골라주세요.");
     return m;
   }
   $("#meetCopy").addEventListener("click", () => copyMeet(false));
@@ -2277,7 +2278,7 @@ html.lock, html.lock body { overflow: hidden; }
   function copyMeet(result) {
     const m = meetToSend(), fail = () => toast("복사가 막혔어요. 이미지로 보내주세요.");
     if (!m) return;
-    try { navigator.clipboard.writeText(AttStoreLib.meetingText(m, state.ym, state.meetKind, state.holidays, result)).then(() => toast("복사했어요. 카톡에 붙여넣으세요."), fail); }
+    try { navigator.clipboard.writeText(AttStoreLib.meetingText(m, state.ym, state.meetKind, state.holidays, result)).then(() => toast(m.date ? "복사했어요. 카톡에 붙여넣으세요." : "복사했어요. 날짜는 안 적혀 있어요."), fail); }
     catch (e) { fail(); }
   }
   $("#meetImage").addEventListener("click", (ev) => shareMeet(ev, false));
@@ -2314,7 +2315,7 @@ html.lock, html.lock body { overflow: hidden; }
     const BF = result ? font(500, 16) : font(400, 15), BH = result ? 24 : 21; // 결과는 본문이라 메모보다 크고 진하게
     const items = m.items.map((x) => { const a = wrap(x.text, font(700, 20), iw), b = (result ? AttStoreLib.resultLines(x) : AttStoreLib.noteLines(x)).flatMap((t) => wrap(t, BF, iw)); const w = AttStoreLib.weekRows(x, ym, state.holidays).map((r) => ({ label: r.label, dim: r.off || !r.text, t: wrap(AttStoreLib.weekText(r), font(500, 16), iw - 52) }));
       const wh = w.reduce((s, r) => s + r.t.length * 24 + 4, w.length ? 4 : 0);
-      return { a, b, w, ink: result && !!(x.result || "").trim(), h: Math.max(30, a.length * 28 + b.length * BH + wh) + 22 }; });
+      return { a, b, w, ink: result && !["완료", "다음에 이어서"].includes(AttStoreLib.resultLines(x)[0]), h: Math.max(30, a.length * 28 + b.length * BH + wh) + 22 }; });
     const foot = result ? (m.extra ? ["전달사항", ...AttStoreLib.lines(m.extra)] : []) : m.closing ? [m.closing] : [];
     const closing = foot.flatMap((t) => wrap(t, font(400, 15), W - PAD * 2));
     const textH = title.length * 38 + place.length * 23, topH = Math.max(DH, textH) + 44, bodyH = items.reduce((s, x) => s + x.h, 0) + 20, footH = closing.length ? closing.length * 22 + 30 : 0;

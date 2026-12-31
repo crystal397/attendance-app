@@ -357,9 +357,11 @@ await test("임원진회의로 팀회의 가져오기: 합치기, 다시 가져�
   assert.deepEqual([e.items[0].weeks, e.items[2].every, e.items[2].team.ref, e.items[3].team.ref], [{ 6: "하나", 13: "둘" }, true, "정함\n더", "다음에 이어서"]);
   assert.deepEqual(all["2027-01"].exec.items.map((x) => x.team), [null, null]);   // 원래 것은 그대로
   assert.match(meetingText(e, "2027-01", "exec"), /3\. 나\n  - 메모\n  - 팀회의: 정함\n  - 더\n/);
-  assert.match(meetingText(e, "2027-01", "exec", null, true), /2\. 추가\n  - 다음에 이어서\n\n3\. 나\n  - 팀회의 내용대로/);
+  assert.match(meetingText(e, "2027-01", "exec", null, true), /2\. 추가\n  - 다음에 이어서\n\n3\. 나\n  - 정함\n  - 더\n\n4\. 다\n  - 다음에 이어서/);
   e.items[0].weeks[13] = "고침"; e.items[3].result = "임원 결과";
   all = await s.saveMeeting("2027-01", "exec", e);
+  const dated = { ...T(), date: "2027-01-10", place: "2층" };   // 날짜·장소는 비어 있을 때만 팀회의와 같게
+  assert.deepEqual([pullTeam(e, dated).date, pullTeam(e, dated).place, pullTeam({ ...e, date: "2027-01-17", place: "3층" }, dated).date], ["2027-01-10", "2층", "2027-01-17"]);
   // 백업에서 되살려 ID가 바뀌어도 이어집니다.
   const back = createStore(memoryAdapter(sheetsToDb(sheetsObj(dbToSheets(ad.peek()))).db));
   all = (await back.getState("2027-01")).meetings;

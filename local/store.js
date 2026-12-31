@@ -434,10 +434,10 @@
   /** 여러 줄 글: 줄마다 앞뒤 빈칸을 떼고 빈 줄은 버립니다. */
   const lines = (v) => str(v).split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
   const manyLines = (v) => lines(v).join("\n").slice(0, 1000);
-  /** 결과 공지에 넣을 줄. 적지 않았으면 끝났는지로 대신하고, 수요일별 안건은 수요일 줄이 결과입니다. */
+  /** 결과 공지에 넣을 줄. 적지 않았으면 가져온 팀회의 내용을 그대로, 그것도 없으면 끝났는지로 대신하고, 수요일별 안건은 수요일 줄이 결과입니다. */
   function resultLines(x) {
-    const l = lines(x.result);
-    return l.length || x.weekly ? l : [x.team ? "팀회의 내용대로" : x.done ? "완료" : "다음에 이어서"];
+    const own = lines(x.result), l = own.length ? own : lines(x.team && x.team.ref).filter((t) => t !== "다음에 이어서" && t !== "완료");
+    return l.length || x.weekly ? l : [x.done || (x.team && x.team.ref === "완료") ? "완료" : "다음에 이어서"];
   }
   /** 안건 아래에 작게 붙는 줄: 메모와 팀회의에서 정한 내용 */
   function noteLines(x) {
@@ -450,6 +450,7 @@
    */
   function pullTeam(m, t) {
     const out = clone(m), used = new Set();
+    out.date = out.date || t.date || ""; out.place = out.place || t.place || ""; // 비어 있을 때만 팀회의와 같게
     for (const src of t.items) {
       const team = cleanTeam({ id: src.id, text: src.text, ref: resultLines(src).join("\n"), weeks: src.weeks });
       const free = out.items.filter((x) => !used.has(x));
