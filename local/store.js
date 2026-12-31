@@ -435,14 +435,57 @@
   const lines = (v) => str(v).split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
   const manyLines = (v) => lines(v).join("\n").slice(0, 1000);
   /** 결과 공지에 넣을 줄. 적지 않았으면 가져온 팀회의 내용을 그대로, 그것도 없으면 끝났는지로 대신하고, 수요일별 안건은 수요일 줄이 결과입니다. */
+  const STATUS = ["완료", "다음에 이어서"];
   function resultLines(x) {
-    const own = lines(x.result), l = own.length ? own : lines(x.team && x.team.ref).filter((t) => t !== "다음에 이어서" && t !== "완료");
+    const own = parseRows(x.result).length ? lines(x.result) : [], l = own.length ? own : lines(x.team && x.team.ref).filter((t) => !STATUS.includes(t));
     return l.length || x.weekly ? l : [x.done || (x.team && x.team.ref === "완료") ? "완료" : "다음에 이어서"];
   }
-  /** 안건 아래에 작게 붙는 줄: 메모와 팀회의에서 정한 내용 */
+  const TEAM_NOTE = "팀회의에서 정한 내용";
+  /** 앱 목록에서 안건 아래에 작게 붙는 줄: 메모와 팀회의에서 정한 내용 */
   function noteLines(x) {
-    return (x.memo ? [x.memo] : []).concat(lines(x.team && x.team.ref).map((t, i) => (i ? "" : "팀회의: ") + t));
+    const ref = lines(x.team && x.team.ref);
+    return lines(x.memo).concat(ref.length > 1 ? [TEAM_NOTE].concat(ref) : ref.map((t) => "팀회의: " + t));
   }
+  /**
+   * 적은 글 → 공지에 그릴 줄 [{k, d: 들여쓰기, label, text}]
+   *   ‘이름: 내용’ = pair(이름을 굵게), ‘시기: …’ = head(새 묶음의 제목, 그 아래 줄은 한 칸 들어감), 나머지 = text
+   *   이름만 있고 내용이 없는 줄은 버립니다. 바로 다음 줄이 보통 글이면 그 글을 내용으로 씁니다.
+   *   10:30 같은 시각과 https:// 주소의 쌍점은 이름으로 보지 않습니다.
+   */
+  function parseRows(v, d = 0, inWeek = false) {
+    const out = [];
+    let sub = 0, open = null;
+    for (const t of lines(v)) {
+      const a = /^([^:：]{1,10}?)\s*[:：]\s*(.*)$/.exec(t);
+      const named = a && !/^\/\//.test(a[2]) && !(/\d$/.test(a[1]) && /^\d/.test(a[2]));
+      if (!named) {
+        if (open) { open.text = t; out.push(open); open = null; } else out.push({ k: "text", d: d + sub, text: t });
+        continue;
+      }
+      const head = !inWeek && a[1] === "시기";
+      if (head) sub = a[2] ? 1 : 0;
+      const row = head ? { k: "head", d, text: a[2] } : { k: "pair", d: d + sub, label: a[1], text: a[2] };
+      open = a[2] || head ? null : row;
+      if (a[2]) out.push(row);
+    }
+    return out;
+  }
+  /** 안건 하나의 아래 줄 전부. result면 회의 결과, 아니면 안건 공지(메모·팀회의 내용) */
+  function itemRows(x, ym, holidays, result) {
+    const weeks = weekRows(x, ym, holidays).flatMap((r) => {
+      const rows = r.off ? [] : parseRows(r.text, 1, true), first = rows[0] && rows[0].k === "text" ? rows.shift().text : "";
+      return [{ k: "date", d: 0, label: r.label, text: first || (r.off ? "휴일" : rows.length ? "" : "미정"), dim: !first && !rows.length }].concat(rows);
+    });
+    if (result) {
+      const l = resultLines(x), dim = l.length === 1 && STATUS.includes(l[0]);
+      return weeks.concat(parseRows(l.join("\n")).map((r) => (dim ? Object.assign(r, { dim }) : r)));
+    }
+    const ref = lines(x.team && x.team.ref);
+    return parseRows(x.memo).concat(ref.length > 1 || (ref[0] && parseRows(ref[0])[0] || {}).k !== "text"
+      ? (ref.length ? [{ k: "caption", d: 0, text: TEAM_NOTE }].concat(parseRows(ref.join("\n"), 1)) : []) : [{ k: "pair", d: 0, label: "팀회의", text: ref[0] }], weeks);
+  }
+  const rowText = (r) => (r.d ? "  " + "    ".repeat(r.d) : "  - ") +
+    (r.k === "pair" ? r.label + ": " + r.text : r.k === "date" ? r.label + (r.text ? " " + r.text : "") : r.text);
   const cleanTeam = (t) => (t ? { id: str(t.id), text: oneLine(t.text, 80), ref: manyLines(t.ref), weeks: cleanWeeks(t.weeks) } : null);
   /**
    * 임원진회의 m에 팀회의 t의 내용을 가져옵니다(다시 가져와도 됨). 새 임원진회의를 돌려줍니다.
@@ -477,7 +520,7 @@
   }
   function cleanWeeks(w) {
     const out = {};
-    for (const k of Object.keys(w || {})) { const t = oneLine(w[k], 80), d = Number(k); if (t && d >= 1 && d <= 31) out[d] = t; }
+    for (const k of Object.keys(w || {})) { const t = manyLines(w[k]), d = Number(k); if (t && d >= 1 && d <= 31) out[d] = t; }
     return out;
   }
   /** 수요일별로 적는 안건의 그 달 줄들. holidays = 'yyyy-MM-dd' Set */
@@ -487,11 +530,10 @@
       out.push({ d, label: Number(ym.slice(5)) + "/" + d, text: (x.weeks && x.weeks[d]) || "", off: !!holidays && holidays.has(ym + "-" + pad(d)) });
     return out;
   }
-  const weekText = (r) => (r.off ? "휴일" : r.text || "미정");
   function cleanMeeting(m) {
     m = m || {};
     return { date: dateKey(m.date) || "", place: oneLine(m.place, 40), closing: oneLine(m.closing, 100), extra: manyLines(m.extra), asked: !!m.asked,
-      items: (Array.isArray(m.items) ? m.items : []).map((x) => ({ id: str(x.id) || newId("a"), text: oneLine(x.text, 80), memo: oneLine(x.memo, 200),
+      items: (Array.isArray(m.items) ? m.items : []).map((x) => ({ id: str(x.id) || newId("a"), text: oneLine(x.text, 80), memo: manyLines(x.memo),
         every: !!x.every, done: !!x.done, weekly: !!x.weekly, weeks: cleanWeeks(x.weeks), result: manyLines(x.result), team: cleanTeam(x.team) })).filter((x) => x.text) };
   }
   /**
@@ -514,7 +556,7 @@
     const when = d ? mo + "월 " + d + "일 (" + WD[weekday(m.date.slice(0, 7), d)] + ")" : "";
     const info = [when, result ? "" : m.place].filter(Boolean).join(" · ");
     const items = m.items.map((x, i) => [i + 1 + ". " + x.text]
-      .concat((result ? resultLines(x) : noteLines(x)).map((t) => "  - " + t), weekRows(x, ym, holidays).map((r) => "  - " + r.label + " " + weekText(r))).join("\n"));
+      .concat(itemRows(x, ym, holidays, result).map(rowText)).join("\n"));
     const foot = result ? (m.extra ? "[전달사항]\n" + lines(m.extra).join("\n") : "") : m.closing;
     const head = "[" + Number(ym.slice(5)) + "월 " + MEET_KINDS[kind] + (result ? " 결과" : " 안건") + "]" + (info ? "\n" + info : "");
     return [head].concat(items, foot || []).join("\n\n");
@@ -576,7 +618,7 @@
         rec0.months[ym].map((r) => { const p = pById.get(r[0]); return [ym, p.name, p.key].concat(r.slice(1)); })))]);
     }
     const meets = Object.keys(db.meetings).sort().flatMap((ym) => Object.keys(MEET_KINDS).filter((k) => db.meetings[ym][k]).map((k) => [ym, MEET_KINDS[k], db.meetings[ym][k]]));
-    const weeksOut = (w) => Object.keys(w || {}).map((d) => d + "일 " + w[d]).join("\n");
+    const weeksOut = (w) => Object.keys(w || {}).map((d) => d + "일 " + w[d].replace(/\n/g, "\n↳ ")).join("\n"); // ↳ = 같은 날의 다음 줄
     if (meets.length) {
       sheets.push([MEET_SHEET, [["월", "회의", "날짜", "장소", "마무리", "넘김확인", "전달사항"]].concat(meets.map(([ym, k, m]) => [ym, k, m.date, m.place, m.closing, m.asked ? "O" : "", m.extra || ""]))]);
       sheets.push([MEET_ITEM_SHEET, [["월", "회의", "안건", "메모", "매달", "끝남", "수요일별", "수요일 내용", "결과", "팀회의 안건", "팀회의 내용", "팀회의 수요일"]].concat(meets.flatMap(([ym, k, m]) =>
@@ -733,7 +775,15 @@
     relinkRecords(db);
 
     const kindOf = (v) => Object.keys(MEET_KINDS).find((k) => MEET_KINDS[k] === str(v));
-    const weeksIn = (v) => Object.fromEntries(lines(v).map((t) => /^(\d+)일 (.+)$/.exec(t)).filter(Boolean).map((a) => [a[1], a[2]]));
+    const weeksIn = (v) => {
+      const out = {};
+      let day = "";
+      for (const t of lines(v)) {
+        const a = /^(\d+)일 (.+)$/.exec(t);
+        if (t.startsWith("↳ ")) { if (day) out[day] += "\n" + t.slice(2); } else if (a) out[day = a[1]] = a[2];
+      }
+      return out;
+    };
     const itemRows = rowsOf(MEET_ITEM_SHEET);
     let meetings = 0;
     rowsOf(MEET_SHEET).forEach((v) => {
@@ -1229,7 +1279,7 @@
     return { people: ok, list: awardsOf(rec).map((t) => { const i = rec.items.indexOf(t); return best(t, (x) => x.avgs[i]); }).concat(best(null, total)) };
   }
 
-  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords, yearAwards, awardsOf, meetingOf, meetingText, weekRows, weekText, resultLines, noteLines, pullTeam, lines, MEET_KINDS };
+  const lib = { createStore, idbAdapter, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, normalize, dateKey, monthKey, posKey, joinKey, parseRecordSheets, rankRecords, hiddenRecords, yearAwards, awardsOf, meetingOf, meetingText, weekRows, resultLines, noteLines, parseRows, itemRows, pullTeam, lines, MEET_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = lib;
   else {
     root.AttStoreLib = lib;

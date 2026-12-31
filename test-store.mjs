@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
-const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, dateKey, monthKey, meetingOf, meetingText, weekRows, pullTeam } = require("./local/store.js");
+const { createStore, memoryAdapter, dbToSheets, sheetsToDb, emptyDb, dateKey, monthKey, meetingOf, meetingText, weekRows, pullTeam, parseRows } = require("./local/store.js");
 
 let passed = 0;
 async function test(name, fn) { await fn(); passed++; console.log("ok -", name); }
@@ -356,7 +356,7 @@ await test("임원진회의로 팀회의 가져오기: 합치기, 다시 가져�
   assert.deepEqual(names(e), ["가", "추가", "나", "다", "라"]);   // 같은 이름은 하나로
   assert.deepEqual([e.items[0].weeks, e.items[2].every, e.items[2].team.ref, e.items[3].team.ref], [{ 6: "하나", 13: "둘" }, true, "정함\n더", "다음에 이어서"]);
   assert.deepEqual(all["2027-01"].exec.items.map((x) => x.team), [null, null]);   // 원래 것은 그대로
-  assert.match(meetingText(e, "2027-01", "exec"), /3\. 나\n  - 메모\n  - 팀회의: 정함\n  - 더\n/);
+  assert.match(meetingText(e, "2027-01", "exec"), /3\. 나\n  - 메모\n  - 팀회의에서 정한 내용\n      정함\n      더\n/);
   assert.match(meetingText(e, "2027-01", "exec", null, true), /2\. 추가\n  - 다음에 이어서\n\n3\. 나\n  - 정함\n  - 더\n\n4\. 다\n  - 다음에 이어서/);
   e.items[0].weeks[13] = "고침"; e.items[3].result = "임원 결과";
   all = await s.saveMeeting("2027-01", "exec", e);
@@ -373,6 +373,23 @@ await test("임원진회의로 팀회의 가져오기: 합치기, 다시 가져�
   all = await back.saveMeeting("2027-01", "exec", e);
   const n = meetingOf(all, "2027-02", "exec");
   assert.deepEqual([n.m.items.map((x) => [x.text, x.team]), n.carry.map((x) => x.text)], [[["나", null]], ["추가"]]);
+});
+
+await test("회의 내용 구분: 시기 묶음, 이름: 내용, 수요일 여러 줄, 백업", async () => {
+  const P = (v, ...a) => parseRows(v, ...a).map((r) => [r.k, r.d, r.label || "", r.text]);
+  assert.deepEqual(P("담당: 갑\n시기: 2월\n내용 : 하나\n그냥\n시기: 3월\n방법：둘"), [["pair", 0, "담당", "갑"], ["head", 0, "", "2월"], ["pair", 1, "내용", "하나"], ["text", 1, "", "그냥"], ["head", 0, "", "3월"], ["pair", 1, "방법", "둘"]]);
+  assert.deepEqual(P("오후 2:30 모임\nhttps://a.b\n담당:\n내용:\n다음 줄에 적음\n장소: "), [["text", 0, "", "오후 2:30 모임"], ["text", 0, "", "https://a.b"], ["pair", 0, "내용", "다음 줄에 적음"]]);
+  assert.deepEqual(P("시작: 10:30"), [["pair", 0, "시작", "10:30"]]);
+  const { ad, s } = fresh();
+  await s.saveMember({ team: "1팀", name: "홍길동" });
+  const weeks = { 6: "나눔: 하나\n3일 전 준비\n담당: 갑", 13: "모임", 20: "담당: " };
+  let all = await s.saveMeeting("2027-01", "team", { items: [{ text: "가", weekly: true, weeks }, { text: "나", memo: "시기: 2월\n내용: 둘", result: "시기: 3월\n담당: 을" }, { text: "다", result: "내용: " }] });
+  const m = all["2027-01"].team;
+  assert.equal(meetingText(m, "2027-01", "team", new Set(), true), "[1월 팀회의 결과]\n\n1. 가\n  - 1/6\n      나눔: 하나\n      3일 전 준비\n      담당: 갑\n  - 1/13 모임\n  - 1/20 미정\n  - 1/27 미정\n\n2. 나\n  - 3월\n      담당: 을\n\n3. 다\n  - 다음에 이어서");
+  all = await s.saveMeeting("2027-01", "exec", pullTeam({ items: [] }, m));
+  assert.match(meetingText(all["2027-01"].exec, "2027-01", "exec"), /2\. 나\n  - 팀회의에서 정한 내용\n      3월\n          담당: 을\n\n3\. 다\n  - 팀회의: 다음에 이어서/);
+  const back = sheetsToDb(sheetsObj(dbToSheets(ad.peek()))).db.meetings["2027-01"];
+  assert.deepEqual([back.team.items[0].weeks, back.exec.items[0].team.weeks, back.team.items[1].memo], [m.items[0].weeks, m.items[0].weeks, "시기: 2월\n내용: 둘"]);
 });
 
 void emptyDb; void dbToSheets;
