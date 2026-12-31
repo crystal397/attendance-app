@@ -389,6 +389,7 @@ html.lock, html.lock body { overflow: hidden; }
 .pd-team { font-size: 17px; color: var(--dim); margin-top: 2px; }
 /* 발표 모드: 폰을 가로로 눕히면 팀 점수·추첨·기록 탭에 발표에 필요한 것만 크게 (세로로 세우면 원래대로) */
 .show-title { display: none; }
+#scorePeriods button { flex: 1; }
 @media (orientation: landscape) and (max-height: 500px) {
   html:is([data-tab=score], [data-tab=draw], [data-tab=record]) {
     --bg: #0A1820; --surface: #14303D; --ink: #F3F7F9; --muted: #9FB4BF; --line: rgba(255,255,255,.16); --accent: #F5C451; --on-accent: #1B1405; --accent-soft: rgba(245,196,81,.14);
@@ -568,6 +569,9 @@ html.lock, html.lock body { overflow: hidden; }
     <section id="view-score" hidden>
       <p class="show-title" id="showScore"></p>
       <div><h2>팀 점수</h2><p class="sub" id="scoreSub"></p></div>
+      <div class="segbtns" id="scorePeriods" role="group" aria-label="점수 기간">
+        <button type="button" data-period="month">월</button><button type="button" data-period="quarter">분기</button><button type="button" data-period="half">반기</button><button type="button" data-period="year">연간</button>
+      </div>
       <div id="scoreList" class="stack"></div>
       <details class="panel howto">
         <summary>점수 계산 방식</summary>
@@ -576,6 +580,7 @@ html.lock, html.lock body { overflow: hidden; }
           <li><b>B미션</b>: 수요일의 W. 팀장·팀원 모두 1회당 <span id="hB"></span>점.</li>
           <li>팀원 가산점과 B미션 점수를 더한 뒤 팀 인원으로 나누고 기준 인원(전체 인원 ÷ 팀 수)을 곱해서 인원 차이를 맞춥니다.</li>
           <li>가입일이 있는 사람은 가입일부터만 셉니다. 중간에 가입했으면 팀 인원도 가입 후 날수만큼 셉니다(20일 중 10일이면 0.5명).</li>
+          <li>분기·반기·연간은 월 점수를 더하지 않고, 그 기간 전체를 하나의 긴 달처럼 보고 같은 방식으로 계산합니다. 출석 체크가 하나도 없는 달은 뺍니다.</li>
           <li>팀장 감점은 팀마다 1명 몫이라 보정하지 않고 그대로 더합니다.</li>
           <li>주말과 휴일, 아직 오지 않은 날은 계산에서 뺍니다.</li>
         </ol>
@@ -748,10 +753,10 @@ html.lock, html.lock body { overflow: hidden; }
 
 <nav class="tabbar" aria-label="화면">
   <button type="button" data-tab="check"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>출석 체크</button>
-  <button type="button" data-tab="score"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>팀 점수</button>
   <button type="button" data-tab="draw"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 002-2h12a2 2 0 002 2v2a2 2 0 000 4v2a2 2 0 00-2 2H6a2 2 0 00-2-2v-2a2 2 0 000-4z"/><path d="M10 6v12" stroke-dasharray="2 2"/></svg>추첨</button>
   <button type="button" data-tab="roster"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.2a3 3 0 010 5.6M17.5 14.6c1.7.6 2.8 2.1 3.1 4.4"/></svg>명단</button>
   <button type="button" data-tab="fruit"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="9" r="2.3"/><circle cx="12" cy="9" r="2.3"/><circle cx="16.5" cy="9" r="2.3"/><circle cx="9.75" cy="13.2" r="2.3"/><circle cx="14.25" cy="13.2" r="2.3"/><circle cx="12" cy="17.4" r="2.3"/><path d="M12 6.7V3.5M12 4.6c1.3-1.1 3-1.3 4.3-.7"/></svg>관리</button>
+  <button type="button" data-tab="score"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>팀 점수</button>
   <button type="button" data-tab="record"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 5.5H4.5c0 3 1.3 4.7 3.8 5M16 5.5h3.5c0 3-1.3 4.7-3.8 5M12 13v4M8.5 20h7M10 17h4"/></svg>기록</button>
 </nav>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -828,7 +833,7 @@ html.lock, html.lock body { overflow: hidden; }
   const state = {
     ym: todayYm, day: todayD,
     team: loadPref("team", "all"),
-    tab: loadPref("tab", "check"), scoreOpen: false,
+    tab: loadPref("tab", "check"), scoreOpen: false, scorePeriod: loadPref("scorePeriod", "month"),
     members: [], att: {}, points: { aMember: 3, aLeader: -5, b: 1 }, holidays: new Set(),
     startDate: "",
     drawCfg: { perfectMul: 1, excludeMonths: 1 }, draws: [], pastWinners: [], teamAlias: {}, rosterView: loadPref("rosterView", "table"),
@@ -1114,23 +1119,29 @@ html.lock, html.lock body { overflow: hidden; }
   // ---------- 점수 ----------
   // <score-logic> test-score.mjs가 이 부분만 떼어 시험합니다.
   // 사람마다 가입일부터만 셉니다. 중간에 가입한 사람은 팀 인원도 가입 후 날수만큼만(20일 중 10일이면 0.5명) 셉니다.
-  function computeScores() {
-    const ym = state.ym, n = dim(ym), pts = state.points;
-    const days = [];
-    for (let d = 1; d <= n; d++) if (isWorkday(ym, d) && !isFuture(ym, d)) days.push(d);
-    const weds = days.filter((d) => wday(ym, d) === 3);
+  // 여러 달(분기·반기·연간)이면 전체를 하나의 긴 달처럼 셉니다. 아무도 체크하지 않은 달은 기록 전으로 보고 뺍니다(팀장 감점 방지).
+  function computeScores(yms = [state.ym]) {
+    const pts = state.points, days = [], skipped = [];
+    for (const ym of yms) {
+      const mine = [];
+      for (let d = 1; d <= dim(ym); d++) if (isWorkday(ym, d) && !isFuture(ym, d)) mine.push({ ym, d });
+      if (yms.length > 1 && mine.length && !state.members.some((m) => mine.some((x) => checksAt(ym, m.id, x.d)))) skipped.push(ym);
+      else days.push(...mine);
+    }
+    const isWed = (x) => wday(x.ym, x.d) === 3;
+    const weds = days.filter(isWed);
     const teams = new Map();
     for (const m of sortMembers(state.members)) {
-      const mine = days.filter((d) => joinedOn(m, ym, d));
+      const mine = days.filter((x) => joinedOn(m, x.ym, x.d));
       if (days.length && !mine.length) continue; // 이 기간 내내 가입 전
       let p = 0, mm = 0, ad = 0, w = 0;
-      for (const d of mine) {
-        const c = getChecks(m.id, d);
+      for (const x of mine) {
+        const c = checksAt(x.ym, m.id, x.d);
         const hp = c.includes("P"), hm = c.includes("M");
         if (hp) p++;
         if (hm) mm++;
         if (hp || hm) ad++;
-        if (wday(ym, d) === 3 && c.includes("W")) w++;
+        if (isWed(x) && c.includes("W")) w++;
       }
       const leader = m.role === "leader";
       const a = leader ? 0 : ad * pts.aMember;
@@ -1138,7 +1149,7 @@ html.lock, html.lock body { overflow: hidden; }
       const b = w * pts.b;
       if (!teams.has(m.team)) teams.set(m.team, { team: m.team, people: [], size: 0, bonus: 0, penalty: 0 });
       const t = teams.get(m.team);
-      t.people.push({ m, p, mm, ad, w, days: mine.length, weds: mine.filter((d) => wday(ym, d) === 3).length, total: a + b + pen });
+      t.people.push({ m, p, mm, ad, w, days: mine.length, weds: mine.filter(isWed).length, total: a + b + pen });
       t.size += days.length ? mine.length / days.length : 1;
       t.bonus += a + b; t.penalty += pen;
     }
@@ -1152,7 +1163,19 @@ html.lock, html.lock body { overflow: hidden; }
     // 점수가 같으면 공동 순위(1, 1, 3위). 나눗셈 끝자리 오차는 같은 점수로 봅니다.
     list.forEach((t, i) => { t.rank = i && Math.abs(list[i - 1].final - t.final) < 1e-6 ? list[i - 1].rank : i + 1; });
     for (const t of list) t.tied = list.some((x) => x !== t && x.rank === t.rank);
-    return { list, avg, days, weds };
+    return { list, avg, days, weds, skipped };
+  }
+  // 점수 기간: 고른 달이 들어 있는 월·분기·반기·연간
+  const PERIOD_LEN = { month: 1, quarter: 3, half: 6, year: 12 };
+  function periodMonths(ym, kind) {
+    const { y, m } = ymParts(ym), n = PERIOD_LEN[kind] || 1, from = Math.floor((m - 1) / n) * n + 1;
+    return Array.from({ length: n }, (_, i) => y + "-" + pad(from + i));
+  }
+  function periodLabel(ym, kind) {
+    const { y, m } = ymParts(ym);
+    if (kind === "quarter") return y + "년 " + Math.ceil(m / 3) + "분기";
+    if (kind === "half") return y + "년 " + (m <= 6 ? "상반기" : "하반기");
+    return kind === "year" ? y + "년" : m + "월";
   }
   /** 발표 차례: 3위 → 2위 → 1위. 공동 순위는 한 번에 [[팀, …], …] */
   function podiumGroups(list) {
@@ -1172,9 +1195,11 @@ html.lock, html.lock body { overflow: hidden; }
     if (state.tab === "record") renderRecord();
   }
 
+  // 팀 점수를 분기·반기·연간으로 볼 때는 위쪽 ‹ › 도 그만큼씩 넘깁니다.
+  function periodStep() { return state.tab === "score" ? PERIOD_LEN[state.scorePeriod] || 1 : 1; }
   function renderHeader() {
     const { y, m } = ymParts(state.ym);
-    $("#monthLabel").textContent = y + "년 " + m + "월";
+    $("#monthLabel").textContent = periodStep() > 1 ? periodLabel(state.ym, state.scorePeriod) : y + "년 " + m + "월";
   }
 
   function renderNotice() {
@@ -1223,7 +1248,7 @@ html.lock, html.lock body { overflow: hidden; }
 
   function renderTabs() {
     document.documentElement.dataset.tab = state.tab; // 가로 발표 모드에서 씁니다
-    $("#showScore").textContent = monthOf(state.ym) + " 팀 순위";
+    $("#showScore").textContent = periodLabel(state.ym, state.scorePeriod) + " 팀 순위";
     $("#showDraw").textContent = monthOf(state.ym) + " 응모권 추첨";
     for (const b of document.querySelectorAll(".tabbar button")) {
       if (b.dataset.tab === state.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -1419,7 +1444,8 @@ html.lock, html.lock body { overflow: hidden; }
       api("getState", ym).then((r) => {
         state.attExtra[ym] = r.att || {};
         if (state.tab === "check" && state.checkView === "sheet") renderCheck();
-      }).catch(() => { delete state.attExtra[ym]; });
+        if (state.tab === "score") renderScore();
+      }).catch((e) => { delete state.attExtra[ym]; handleErr(e); });
     }
   }
 
@@ -1685,16 +1711,26 @@ html.lock, html.lock body { overflow: hidden; }
     const box = $("#scoreList");
     box.replaceChildren();
     const blank = loadingOrEmpty();
-    const { m } = ymParts(state.ym);
+    const kind = state.scorePeriod, yms = periodMonths(state.ym, kind), long = yms.length > 1;
+    for (const b of document.querySelectorAll("[data-period]")) b.setAttribute("aria-pressed", String(b.dataset.period === kind));
     if (blank) { $("#scoreSub").textContent = ""; box.append(blank); return; }
-    const { list, avg, days, weds } = computeScores();
+    // 다른 달 출석은 한 번 불러온 뒤 다시 그립니다. 아직 오지 않은 달은 부르지 않습니다.
+    const past = yms.filter((ym) => ym <= todayYm);
+    ensureExtra(past.map((ym) => ({ ym })));
+    if (past.some((ym) => ym !== state.ym && !state.attExtra[ym])) {
+      $("#scoreSub").textContent = ""; box.append(emptyBox("불러오는 중", "다른 달 출석을 모으고 있어요.")); return;
+    }
+    const { list, avg, days, weds, skipped } = computeScores(yms);
     if (!days.length) {
-      $("#scoreSub").textContent = m + "월은 아직 집계할 날이 없어요";
+      $("#scoreSub").textContent = periodLabel(state.ym, kind) + (long ? "에는" : "은") + " 아직 집계할 날이 없어요";
       box.append(emptyBox("아직 집계할 날이 없어요", "평일이 지나면 점수가 쌓입니다."));
       return;
     }
-    $("#scoreSub").textContent = m + "월 " + days[0] + "일–" + days[days.length - 1] + "일 · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + people2(avg) + "명";
-    if (!state.scoreOpen) { box.append(scoreCover(list)); return; }
+    const a = days[0], z = days[days.length - 1], md = (x) => monthOf(x.ym) + " " + x.d + "일";
+    const going = long && isFuture(yms[yms.length - 1], dim(yms[yms.length - 1]));
+    $("#scoreSub").textContent = md(a) + "–" + (long ? md(z) : z.d + "일") + (going ? "(진행 중)" : "") + " · 평일 " + days.length + "일 · 수요일 " + weds.length + "회 · 기준 인원 " + people2(avg) + "명" +
+      (skipped.length ? " · 출석이 없는 " + (skipped.length > 3 ? skipped.length + "개월" : skipped.map(monthOf).join(", ")) + "은 뺐어요" : "");
+    if (long && !state.scoreOpen) { box.append(scoreCover(list)); return; }
     list.forEach((t) => {
       const leaders = t.people.filter((x) => x.m.role === "leader").map((x) => x.m.name);
       const table = el("table", {},
@@ -1719,7 +1755,7 @@ html.lock, html.lock body { overflow: hidden; }
     });
   }
 
-  // 발표 전에 결과가 보이지 않게, 탭을 열거나 달을 바꾸면 순위를 먼저 가립니다.
+  // 발표 전에 결과가 보이지 않게, 탭을 열거나 기간을 바꾸면 순위를 먼저 가립니다. 월은 바로 보여 줍니다.
   function scoreCover(list) {
     return el("div", { class: "score cover" },
       el("div", { class: "q", "aria-hidden": "true", text: "???" }),
@@ -2347,7 +2383,7 @@ html.lock, html.lock body { overflow: hidden; }
 
   // 점수에 들어가는 날(평일, 휴일·시작일 전·오늘 이후 제외)에 P 또는 M을 한 날 하루 = 응모권 1장
   function ticketList() {
-    const { days } = computeScores();
+    const days = computeScores().days.map((x) => x.d); // 추첨은 늘 고른 달만
     const cfg = state.drawCfg;
     const excl = cfg.excludeMonths > 0 && $("#drawExcl").checked;
     const list = [];
@@ -2764,7 +2800,7 @@ html.lock, html.lock body { overflow: hidden; }
 
   function openPodium(list) {
     Object.assign(podium, { run: podium.run + 1, groups: podiumGroups(list), idx: 0, done: false, awards: null });
-    showPodium(monthOf(state.ym) + " 팀 순위 발표");
+    showPodium(periodLabel(state.ym, state.scorePeriod) + " 팀 순위 발표");
     revealNext();
   }
 
@@ -3464,8 +3500,12 @@ html.lock, html.lock body { overflow: hidden; }
     renderAll();
     load();
   }
-  $("#prevM").addEventListener("click", () => goMonth(-1));
-  $("#nextM").addEventListener("click", () => goMonth(1));
+  $("#prevM").addEventListener("click", () => goMonth(-periodStep()));
+  $("#nextM").addEventListener("click", () => goMonth(periodStep()));
+  for (const b of document.querySelectorAll("[data-period]")) b.addEventListener("click", () => {
+    state.scorePeriod = b.dataset.period; state.scoreOpen = false;
+    savePref("scorePeriod", state.scorePeriod); renderAll();
+  });
 
   // 홈 화면 앱은 며칠씩 켜진 채로 있을 수 있어요. 날짜가 바뀐 뒤 다시 보면 오늘 기준으로 새로 엽니다.
   document.addEventListener("visibilitychange", () => {
