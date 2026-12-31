@@ -417,7 +417,7 @@ html.lock, html.lock body { overflow: hidden; }
     --bg: #0A1820; --surface: #14303D; --ink: #F3F7F9; --muted: #9FB4BF; --line: rgba(255,255,255,.16); --accent: #F5C451; --on-accent: #1B1405; --accent-soft: rgba(245,196,81,.14);
     color-scheme: dark; background: #0A1820;
     & body { background: radial-gradient(120% 90% at 50% 40%, #17394A 0%, #0A1820 60%, #050C10 100%) fixed; min-height: 100vh; }
-    & .top, & #notice, & #setPanel, & .tabbar button:not([data-tab=score], [data-tab=draw], [data-tab=record]) { display: none !important; }
+    & .top, & #notice, & #updateBar, & #setPanel, & .tabbar button:not([data-tab=score], [data-tab=draw], [data-tab=record]) { display: none !important; }
     & .wrap { max-width: none; padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
     & main { padding-top: 8px; min-height: calc(100vh - 52px - env(safe-area-inset-bottom, 0px)); justify-content: center; }
     & .tabbar { grid-template-columns: repeat(3, 1fr); background: rgba(5,12,16,.85); }
@@ -519,6 +519,7 @@ html.lock, html.lock body { overflow: hidden; }
     <div class="days" id="days" aria-label="날짜 선택"></div>
   </header>
 
+  <div id="updateBar" class="notice" role="status" hidden><span>새 버전이 있어요.</span><button type="button" class="small" id="updateBtn">지금 적용</button></div>
   <div id="notice" class="notice" hidden><span id="noticeText"></span><button type="button" class="small" id="retryBtn" hidden>다시 불러오기</button></div>
 
   <main>
@@ -526,6 +527,11 @@ html.lock, html.lock body { overflow: hidden; }
       <div class="stack">
         <div class="sethead"><h3>설정 · 백업</h3><button type="button" class="small" id="setClose">닫기</button></div>
         <p class="sub">모든 데이터는 <b>이 폰 안에만</b> 저장돼요. 홈 화면 아이콘을 지우거나 폰을 바꾸면 데이터도 사라지니 백업 파일을 정기적으로 받아 두세요.</p>
+        <div class="setblock">
+          <h4>앱 버전</h4>
+          <p class="sub" id="verInfo"></p>
+          <div class="actions left"><button type="button" class="btn secondary" id="verBtn">새 버전 확인</button></div>
+        </div>
         <div class="setblock">
           <h4>백업</h4>
           <p class="sub" id="backupInfo"></p>
@@ -890,6 +896,7 @@ html.lock, html.lock body { overflow: hidden; }
   const pad = (n) => String(n).padStart(2, "0");
   const $ = (s) => document.querySelector(s);
   const now = new Date();
+  const APP_VERSION = "2026-12-31.8"; // sw.js의 VERSION과 늘 같게 (test-store.mjs가 확인합니다)
   const todayYm = now.getFullYear() + "-" + pad(now.getMonth() + 1);
   const todayD = now.getDate();
 
@@ -3826,12 +3833,46 @@ html.lock, html.lock body { overflow: hidden; }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     const d = new Date();
-    if (d.getDate() !== todayD || d.getMonth() !== now.getMonth()) location.reload();
+    if (d.getDate() !== todayD || d.getMonth() !== now.getMonth()) { location.reload(); return; }
+    checkUpdate();
   });
   // 저장 공간이 모자라도 브라우저가 이 앱 데이터를 함부로 지우지 않게 요청합니다.
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
   // 한 번 열면 인터넷 없이도 열리게 합니다(sw.js).
-  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
+  // 새 버전 파일을 다 받으면(controllerchange) 위쪽에 ‘지금 적용’을 띄웁니다. 처음 설치할 때는 띄우지 않습니다.
+  const swc = "serviceWorker" in navigator && /^https?:$/.test(location.protocol) ? navigator.serviceWorker : null;
+  let swReg = null, updateReady = false;
+  function checkUpdate() { return swReg ? swReg.update().catch(() => null) : Promise.resolve(null); }
+  function showUpdate() {
+    updateReady = true;
+    $("#updateBar").hidden = false;
+    $("#verInfo").textContent = "지금 " + APP_VERSION + " · 새 버전을 받아 두었어요.";
+    $("#verBtn").textContent = "지금 적용";
+  }
+  // 적던 내용과 저장 중인 체크를 마저 저장한 뒤 새로 엽니다.
+  async function applyUpdate() {
+    $("#updateBtn").disabled = $("#verBtn").disabled = true;
+    commitMeetFields();
+    for (let i = 0; i < 40 && state.pending > 0; i++) await new Promise((r) => setTimeout(r, 50));
+    try { await api("getState", state.ym); } catch (e) {} // 저장은 차례대로라, 이 읽기가 끝나면 앞선 저장도 끝난 것
+    location.reload();
+  }
+  $("#verInfo").textContent = "지금 " + APP_VERSION;
+  $("#updateBtn").addEventListener("click", applyUpdate);
+  $("#verBtn").hidden = !swc;
+  $("#verBtn").addEventListener("click", async () => {
+    if (updateReady) { applyUpdate(); return; }
+    if (!navigator.onLine) { toast("인터넷에 연결한 뒤 다시 눌러주세요."); return; }
+    const btn = $("#verBtn"); btn.disabled = true;
+    const r = await checkUpdate();
+    btn.disabled = false;
+    if (!updateReady) toast(!r && !swReg ? "확인하지 못했어요. 앱을 껐다 켜 주세요." : swReg.installing || swReg.waiting ? "새 버전을 받고 있어요. 다 받으면 위에 알려 드려요." : "더 새로운 버전이 없어요.");
+  });
+  if (swc) {
+    const had = !!swc.controller;
+    swc.addEventListener("controllerchange", () => { if (had) showUpdate(); });
+    swc.register("sw.js").then((r) => { swReg = r; }).catch(() => {});
+  }
   state.day = defaultDay(state.ym);
   { const wk = state.checkView === "sheet" && state.sheetPeriod === "week" ? weekAt(state.ym, state.day) : null;
     if (wk && wk.ym !== state.ym) { state.ym = wk.ym; state.day = wk.thu.getDate(); } }

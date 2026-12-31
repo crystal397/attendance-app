@@ -1,5 +1,6 @@
 // 기기 안 저장소(local/store.js) 시험: node test-store.mjs
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
@@ -392,6 +393,11 @@ await test("회의 내용 구분: 시기 묶음, 이름: 내용, 수요일 여�
   assert.match(meetingText(all["2027-01"].exec, "2027-01", "exec"), /2\. 나\n  - 팀회의에서 정한 내용\n      3월\n          담당: 을\n\n3\. 다\n  - 팀회의: 다음에 이어서/);
   const back = sheetsToDb(sheetsObj(dbToSheets(ad.peek()))).db.meetings["2027-01"];
   assert.deepEqual([back.team.items[0].weeks, back.exec.items[0].team.weeks, back.team.items[1].memo], [m.items[0].weeks, m.items[0].weeks, "시기: 2월\n내용: 둘"]);
+});
+
+await test("앱 버전: index.html과 sw.js가 같음", () => {
+  const read = (f) => readFileSync(new URL("./local/" + f, import.meta.url), "utf8");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(read("index.html"))[1], /const VERSION = "([^"]+)"/.exec(read("sw.js"))[1]);
 });
 
 void emptyDb; void dbToSheets;
