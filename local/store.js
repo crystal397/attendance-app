@@ -448,7 +448,7 @@
   }
   /**
    * 적은 글 → 공지에 그릴 줄 [{k, d: 들여쓰기, label, text}]
-   *   ‘이름: 내용’ = pair(이름을 굵게), ‘시기: …’ = head(새 묶음의 제목, 그 아래 줄은 한 칸 들어감), 나머지 = text
+   *   ‘이름: 내용’ = pair(이름을 굵게), ‘시기: …’와 ‘제목: …’ = head(새 묶음의 제목, 그 아래 줄은 한 칸 들어감. 수요일 칸은 날짜가 시기라 ‘제목’만), 나머지 = text
    *   이름만 있고 내용이 없는 줄은 버립니다. 바로 다음 줄이 보통 글이면 그 글을 내용으로 씁니다.
    *   10:30 같은 시각과 https:// 주소의 쌍점은 이름으로 보지 않습니다.
    */
@@ -462,7 +462,7 @@
         if (open) { open.text = t; out.push(open); open = null; } else out.push({ k: "text", d: d + sub, text: t });
         continue;
       }
-      const head = !inWeek && a[1] === "시기";
+      const head = a[1] === "제목" || (!inWeek && a[1] === "시기");
       if (head) sub = a[2] ? 1 : 0;
       const row = head ? { k: "head", d, text: a[2] } : { k: "pair", d: d + sub, label: a[1], text: a[2] };
       open = a[2] || head ? null : row;

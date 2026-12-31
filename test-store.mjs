@@ -379,6 +379,8 @@ await test("회의 내용 구분: 시기 묶음, 이름: 내용, 수요일 여�
   const P = (v, ...a) => parseRows(v, ...a).map((r) => [r.k, r.d, r.label || "", r.text]);
   assert.deepEqual(P("담당: 갑\n시기: 2월\n내용 : 하나\n그냥\n시기: 3월\n방법：둘"), [["pair", 0, "담당", "갑"], ["head", 0, "", "2월"], ["pair", 1, "내용", "하나"], ["text", 1, "", "그냥"], ["head", 0, "", "3월"], ["pair", 1, "방법", "둘"]]);
   assert.deepEqual(P("오후 2:30 모임\nhttps://a.b\n담당:\n내용:\n다음 줄에 적음\n장소: "), [["text", 0, "", "오후 2:30 모임"], ["text", 0, "", "https://a.b"], ["pair", 0, "내용", "다음 줄에 적음"]]);
+  assert.deepEqual(P("제목: 1팀\n내용: 하나\n시기: 3월\n둘"), [["head", 0, "", "1팀"], ["pair", 1, "내용", "하나"], ["head", 0, "", "3월"], ["text", 1, "", "둘"]]);
+  assert.deepEqual(P("제목: 1부\n담당: 갑\n시기: 저녁", 1, true), [["head", 1, "", "1부"], ["pair", 2, "담당", "갑"], ["pair", 2, "시기", "저녁"]]);
   assert.deepEqual(P("시작: 10:30"), [["pair", 0, "시작", "10:30"]]);
   const { ad, s } = fresh();
   await s.saveMember({ team: "1팀", name: "홍길동" });

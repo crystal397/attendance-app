@@ -405,7 +405,7 @@ html.lock, html.lock body { overflow: hidden; }
 .mt-weeks > span { line-height: 42px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #meetBox .mt-weeks textarea { height: 42px; }
 .mt-chips { display: flex; gap: 5px; margin-bottom: 6px; }
-.mt-chips button { flex: 1; min-width: 0; white-space: nowrap; height: 36px; padding: 0; border-radius: 99px; border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 600; }
+.mt-chips button { flex: 1; min-width: 0; white-space: nowrap; height: 36px; padding: 0; border-radius: 99px; border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
 .mt-res { display: flex; flex-direction: column; gap: 12px; }
 .mt-res .mt-weeks { padding: 4px 0 6px; }
 .mt-res .wk { font-size: 14px; }
@@ -738,7 +738,7 @@ html.lock, html.lock body { overflow: hidden; }
           <div class="actions"><button class="btn secondary" type="button" id="meetCopy">글자로 복사</button><button class="btn" type="button" id="meetImage">이미지로 보내기</button></div>
         </div>
         <div class="panel">
-          <div><h3>회의 결과</h3><p class="sub">회의가 끝난 뒤 정한 내용을 적어 공유합니다. 수요일 칸은 위 안건과 이어져 있어 한쪽만 고치면 됩니다. ‘나눔: 새해 목표’처럼 적으면 앞부분이 굵게 나옵니다.</p></div>
+          <div><h3>회의 결과</h3><p class="sub">회의가 끝난 뒤 정한 내용을 적어 공유합니다. 수요일 칸은 위 안건과 이어져 있어 한쪽만 고치면 됩니다. ‘나눔: 새해 목표’처럼 적으면 앞부분이 굵게 나오고, ‘시기’와 ‘제목’은 아래 내용을 묶는 제목이 됩니다.</p></div>
           <div id="meetResults" class="mt-res"></div>
           <label for="mtExtra">전달사항<textarea id="mtExtra" maxlength="1000" placeholder="안건과 따로 알릴 내용 (없으면 비워 두기)"></textarea></label>
           <div class="actions"><button class="btn secondary" type="button" id="resCopy">글자로 복사</button><button class="btn" type="button" id="resImage">이미지로 보내기</button></div>
@@ -2228,7 +2228,7 @@ html.lock, html.lock body { overflow: hidden; }
   // 여러 줄 칸: 적은 만큼 길어지고, 누르면 ‘내용·담당…’ 버튼이 위에 나옵니다. 버튼을 누르면 이름이 붙은 새 줄이 생깁니다.
   function growArea(t) { t.style.height = ""; if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 2 + "px"; }
   let chipFor = null;
-  const chips = el("div", { class: "mt-chips", role: "group", "aria-label": "이름 붙이기" }, ["시기", "내용", "방법", "담당", "장소"].map((n) =>
+  const chips = el("div", { class: "mt-chips", role: "group", "aria-label": "이름 붙이기" }, ["시기", "제목", "내용", "방법", "담당", "장소"].map((n) =>
     el("button", { type: "button", "data-chip": n, text: "+ " + n, onpointerdown: (ev) => ev.preventDefault(), onmousedown: (ev) => ev.preventDefault(), onclick: () => {
       const t = chipFor;
       if (!t || !t.isConnected) return;
