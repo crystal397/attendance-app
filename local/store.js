@@ -448,7 +448,8 @@
   }
   /**
    * 적은 글 → 공지에 그릴 줄 [{k, d: 들여쓰기, label, text}]
-   *   ‘이름: 내용’ = pair(이름을 굵게), ‘시기: …’와 ‘제목: …’ = head(새 묶음의 제목, 그 아래 줄은 한 칸 들어감. 수요일 칸은 날짜가 시기라 ‘제목’만), 나머지 = text
+   *   ‘이름: 내용’ = pair(이름을 굵게), ‘시기: …’와 ‘제목: …’ = head(새 묶음의 제목, 그 아래 줄은 한 칸 들어감. 수요일 칸은 날짜가 시기라 ‘제목’만).
+   *   ‘제목: 이름: 글’이면 날짜 줄처럼 제목 옆에 글이 나옴(side), 나머지 = text
    *   이름만 있고 내용이 없는 줄은 버립니다. 바로 다음 줄이 보통 글이면 그 글을 내용으로 씁니다.
    *   10:30 같은 시각과 https:// 주소의 쌍점은 이름으로 보지 않습니다.
    */
@@ -464,7 +465,8 @@
       }
       const head = a[1] === "제목" || (!inWeek && a[1] === "시기");
       if (head) sub = a[2] ? 1 : 0;
-      const row = head ? { k: "head", d, text: a[2] } : { k: "pair", d: d + sub, label: a[1], text: a[2] };
+      const s = head && /^(.{1,30}?)\s*[:：]\s*(.+)$/.exec(a[2]), side = s && !/^\/\//.test(s[2]) && !(/\d$/.test(s[1]) && /^\d/.test(s[2]));
+      const row = head ? Object.assign({ k: "head", d, text: side ? s[1] : a[2] }, side ? { side: s[2] } : {}) : { k: "pair", d: d + sub, label: a[1], text: a[2] };
       open = a[2] || head ? null : row;
       if (a[2]) out.push(row);
     }
@@ -485,7 +487,7 @@
       ? (ref.length ? [{ k: "caption", d: 0, text: TEAM_NOTE }].concat(parseRows(ref.join("\n"), 1)) : []) : [{ k: "pair", d: 0, label: "팀회의", text: ref[0] }], weeks);
   }
   const rowText = (r) => (r.d ? "  " + "    ".repeat(r.d) : "  - ") +
-    (r.k === "pair" ? r.label + ": " + r.text : r.k === "date" ? r.label + (r.text ? " " + r.text : "") : r.text);
+    (r.k === "pair" ? r.label + ": " + r.text : r.side ? r.text + ": " + r.side : r.k === "date" ? r.label + (r.text ? " " + r.text : "") : r.text);
   const cleanTeam = (t) => (t ? { id: str(t.id), text: oneLine(t.text, 80), ref: manyLines(t.ref), weeks: cleanWeeks(t.weeks) } : null);
   /**
    * 임원진회의 m에 팀회의 t의 내용을 가져옵니다(다시 가져와도 됨). 새 임원진회의를 돌려줍니다.

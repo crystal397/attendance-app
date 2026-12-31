@@ -744,7 +744,7 @@ html.lock, html.lock body { overflow: hidden; }
           <div class="actions"><button class="btn secondary" type="button" id="meetCopy">글자로 복사</button><button class="btn" type="button" id="meetImage">이미지로 보내기</button></div>
         </div>
         <div class="panel">
-          <div><h3>회의 결과</h3><p class="sub">회의가 끝난 뒤 정한 내용을 적어 공유합니다. 수요일 칸은 위 안건과 이어져 있어 한쪽만 고치면 됩니다. ‘나눔: 새해 목표’처럼 적으면 앞부분이 굵게 나오고, ‘시기’와 ‘제목’은 아래 내용을 묶는 제목이 됩니다.</p></div>
+          <div><h3>회의 결과</h3><p class="sub">회의가 끝난 뒤 정한 내용을 적어 공유합니다. 수요일 칸은 위 안건과 이어져 있어 한쪽만 고치면 됩니다. ‘나눔: 새해 목표’처럼 적으면 앞부분이 굵게 나오고, ‘시기’와 ‘제목’은 아래 내용을 묶는 제목이 됩니다. ‘제목: 1부: 다 같이 식사’처럼 적으면 제목 옆에 글이 나옵니다.</p></div>
           <div id="meetResults" class="mt-res"></div>
           <label for="mtExtra">전달사항<textarea id="mtExtra" maxlength="1000" placeholder="안건과 따로 알릴 내용 (없으면 비워 두기)"></textarea></label>
           <div class="actions"><button class="btn secondary" type="button" id="resCopy">글자로 복사</button><button class="btn" type="button" id="resImage">이미지로 보내기</button></div>
@@ -896,7 +896,7 @@ html.lock, html.lock body { overflow: hidden; }
   const pad = (n) => String(n).padStart(2, "0");
   const $ = (s) => document.querySelector(s);
   const now = new Date();
-  const APP_VERSION = "2026-12-31.8"; // sw.js의 VERSION과 늘 같게 (test-store.mjs가 확인합니다)
+  const APP_VERSION = "2026-12-31.9"; // sw.js의 VERSION과 늘 같게 (test-store.mjs가 확인합니다)
   const todayYm = now.getFullYear() + "-" + pad(now.getMonth() + 1);
   const todayD = now.getDate();
 
@@ -2347,8 +2347,16 @@ html.lock, html.lock body { overflow: hidden; }
       const SZ = result ? 16 : 15, LH = SZ + 8, body = result ? INK : MUTED, out = [];
       const wide = (t, f) => { g.font = f; return g.measureText(t).width; };
       const col = Math.max(0, ...rows.filter((r) => r.k === "pair").map((r) => wide(r.label, font(700, SZ))).filter((w) => w <= 80)) + 10;
+      const headW = (r) => wide(r.text, font(700, SZ)) + 12, sideCol = Math.max(0, ...rows.filter((r) => r.side).map(headW).filter((w) => w <= 130));
       rows.forEach((r, i) => {
-        const x0 = r.d * 14, bold = font(700, SZ), date = r.k === "date", top = date || r.k === "head" || r.k === "caption";
+        const x0 = r.d * 14, gap0 = i === 0 ? 2 : 8;
+        if (r.side) { // 제목 옆에 글. 제목이 길면 글은 다음 줄에
+          const own = headW(r), long = own > 130, bf = font(700, SZ), sx = x0 + (long ? 14 : Math.max(own, sideCol));
+          const left = (long ? wrap(r.text, bf, iw - x0) : [r.text]).map((t) => [t, x0, bf, C.main]), right = wrap(r.side, font(500, SZ), iw - sx).map((t) => [t, sx, font(500, SZ), INK]);
+          (long ? left.concat(right).map((p) => [p]) : right.map((p, j) => (j ? [p] : [left[0], p]))).forEach((parts, j) => out.push({ gap: j ? 0 : gap0, h: LH + (j ? 0 : gap0), parts }));
+          return;
+        }
+        const bold = font(700, SZ), date = r.k === "date", top = date || r.k === "head" || r.k === "caption";
         const labelW = date ? 52 : r.k === "pair" ? Math.max(col, wide(r.label, bold) + 10) : 0;
         const f = r.k === "head" ? bold : r.k === "caption" ? font(700, 14) : font(date ? 500 : 400, SZ);
         const color = r.dim || r.k === "caption" ? "#6B7A83" : r.k === "head" ? C.main : date ? INK : body;

@@ -5,7 +5,7 @@
  * 앱 파일을 고쳐서 다시 올릴 때는 아래 VERSION과 index.html의 APP_VERSION을 똑같이 바꿔 주세요.
  * 그래야 폰이 새 파일을 받아 갑니다(다 받으면 앱 위쪽에 ‘지금 적용’이 뜸).
  */
-const VERSION = "2026-12-31.8";
+const VERSION = "2026-12-31.9";
 const CACHE = "attendance-" + VERSION;
 const FILES = [
   "./",
